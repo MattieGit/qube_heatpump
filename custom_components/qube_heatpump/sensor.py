@@ -18,7 +18,12 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
 
-from .const import CONF_HEATER_STEP_POWER, DOMAIN, TARIFF_OPTIONS
+from .const import (
+    CONF_HEATER_STEP_POWER,
+    DOMAIN,
+    ENERGY_SOURCE_QUBE,
+    TARIFF_OPTIONS,
+)
 from .entity import QubeEntity
 from .helpers import (
     HEATER_MODES,
@@ -30,6 +35,7 @@ from .helpers import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import datetime
 
     from homeassistant.core import HomeAssistant
@@ -226,7 +232,7 @@ async def async_setup_entry(
             tariffs=list(TARIFF_OPTIONS),
             reset_period=reset_period,
         )
-        tracker.set_initial_total(initial_data.get(base_key))
+        tracker.set_initial_total(tracker.read(initial_data))
         return tracker
 
     monthly_electric = _make_tracker(ENERGY_DATA_KEY, "month")
@@ -865,8 +871,17 @@ class TariffEnergyTracker:
         binary_key: str,
         tariffs: list[str],
         reset_period: str = "month",
+        reader: Callable[[dict[str, Any]], float | None] | None = None,
+        source: str = ENERGY_SOURCE_QUBE,
     ) -> None:
-        """Initialize tracker."""
+        """Initialize tracker.
+
+        ``reader`` returns the cumulative total (kWh) from the coordinator data;
+        by default the value under ``base_key``. ``source`` labels where it comes
+        from ("qube" or the meter entity ids).
+        """
+        self._reader = reader
+        self.source = source
         self.base_key = base_key
         self.binary_key = binary_key
         self.tariffs = list(tariffs)
@@ -915,6 +930,16 @@ class TariffEnergyTracker:
         except (TypeError, ValueError):
             self._last_total = None
 
+    def read(self, coordinator_data: dict[str, Any]) -> float | None:
+        """Return the current cumulative total from the source, or None."""
+        if self._reader is not None:
+            return self._reader(coordinator_data)
+        base_val = coordinator_data.get(self.base_key)
+        try:
+            return float(base_val) if base_val is not None else None
+        except (TypeError, ValueError):
+            return None
+
     def _cycle_start(self, dt_value: datetime) -> datetime:
         if self._reset_period == "day":
             return _start_of_day(dt_value)
@@ -945,11 +970,7 @@ class TariffEnergyTracker:
         self._reset_if_needed(token or dt_util.utcnow())
         self._refresh_current_tariff(coordinator_data)
 
-        base_val = coordinator_data.get(self.base_key)
-        try:
-            base_float = float(base_val) if base_val is not None else None
-        except (TypeError, ValueError):
-            base_float = None
+        base_float = self.read(coordinator_data)
         if base_float is None:
             return
 

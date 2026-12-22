@@ -187,6 +187,24 @@ class TestTariffEnergyTracker:
         assert tracker._last_total == 110.0
         assert tracker._totals["CH"] == 10.0
 
+    def test_tracker_uses_reader(self) -> None:
+        """A custom reader replaces the coordinator key as source."""
+        values = iter([10.0, 10.5, None, 11.5, 2.0, 2.4])
+        tracker = TariffEnergyTracker(
+            base_key="energy",
+            binary_key="tariff",
+            tariffs=["CH", "DHW"],
+            reader=lambda _data: next(values),
+            source="sensor.meter",
+        )
+        assert tracker.source == "sensor.meter"
+        token = dt_util.utcnow()
+        totals = []
+        for i in range(6):
+            tracker.update({"tariff": False}, token + timedelta(seconds=i))
+            totals.append(tracker.get_total("CH"))
+        assert totals == [0.0, 0.5, 0.5, 1.5, 1.5, 1.9]
+
     def test_update_none_base_value(self) -> None:
         """Test update handles None base value."""
         tracker = TariffEnergyTracker(
