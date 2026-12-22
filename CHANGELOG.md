@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented in this file. This project uses semantic-style versioning aligned to the year.month.patch used by Home Assistant custom components.
 
+## 2026.12.1 — 2026-12-22
+- feat: Optional external electricity meter. In the options, select one or more energy sensors (kWh) of a meter that measures only the heat pump; for a three-phase meter select one sensor per phase and they are added up. The daily and monthly electric consumption (CH, DHW and total) and all six SCOP sensors then use the measured values instead of the Qube's calculated ones. Without a meter nothing changes.
+- feat: These 11 sensors show "(measured)" in their name (Dutch: "gemeten"), keep their entity ids and get an `energy_source` attribute (`qube`, or the meter entities). When the source changes, the current day and month electric totals start again at 0 and the totals are not restored from another source.
+- feat: Optional external power sensors add `sensor.<name>_cop_measured` ("COP (measured)"): the heat pump's thermal power divided by the measured electric power, unknown below 100 W or outside 0-10.
+- change: With an energy meter the standby sensors (`standby_power`, `standby_energy`, `total_energy_incl_standby`) are no longer updated, because the meter includes standby. Existing entities stay as unavailable until you delete them and return when the option is cleared. The Qube's own power, energy, COP, thermal and heater estimate sensors keep their values; the heater estimate is part of the measured total, not on top of it.
+- fix: A meter that drops is only treated as reset after 3 consecutive lower readings, so a short dip to 0 books nothing. A sensor that is unavailable, non-numeric or not in an energy (or power) unit makes the reading unavailable instead of 0.
+- feat: The diagnostics show the configured meter sensors, their state and unit and the summed value under `electric_meter`.
+- docs: New wiki section [External electricity meter](https://github.com/MattieGit/qube_heatpump/tree/main/wiki#external-electricity-meter) and a Source column in the energy and SCOP tables.
+
 ## 2026.11.6 — 2026-11-23
 - feat: Backup heater entities, split by the three-way valve: `binary_sensor.<name>_backup_heater_ch` ("Backup heater space heating") and `binary_sensor.<name>_backup_heater_dhw` ("Backup heater hot water") are on while a heater step runs with the valve on CH or DHW, and `sensor.<name>_heater_steps_active` ("Active heater steps") counts the steps that are on (0-3). They are unavailable while a heater step or the valve has no reading.
 - feat: Optional estimate of the backup heater energy. Set **Backup heater step power** (watts per step) in the options to get `sensor.<name>_heater_energy_ch` and `sensor.<name>_heater_energy_dhw` (kWh, "(estimate)" in the name): the step power times the active steps, booked to CH or DHW by the valve at each poll. Gaps longer than 5 minutes and intervals with a missing reading are not booked, and the totals survive restarts. The heater's power is already part of the heat pump's own electric power and energy totals; these sensors only show its share.
