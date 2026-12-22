@@ -436,6 +436,23 @@ async def test_cop_measured(
     assert hass.states.get(COP_MEASURED).state == "unknown"
 
 
+@pytest.mark.parametrize(("thermic", "expected"), [(-500.0, "unknown"), (0.0, "0.0")])
+@pytest.mark.parametrize("config_entry_options", [POWER_1])
+async def test_cop_measured_thermal_edges(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    thermic: float,
+    expected: str,
+) -> None:
+    """Negative thermal power is unknown; none with metered power is a COP of 0."""
+    client_values[POWER_KEY] = thermic
+    _power(hass, "sensor.p1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(COP_MEASURED).state == expected
+
+
 @pytest.mark.parametrize("config_entry_options", [POWER_3P])
 async def test_cop_measured_three_phases(
     hass: HomeAssistant,
