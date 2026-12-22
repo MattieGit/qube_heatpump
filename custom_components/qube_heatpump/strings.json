@@ -309,8 +309,14 @@
       "electric_consumption_ch_month": {
         "name": "Electric consumption CH (month)"
       },
+      "electric_consumption_ch_month_measured": {
+        "name": "Electric consumption CH (month, measured)"
+      },
       "electric_consumption_dhw_month": {
         "name": "Electric consumption DHW (month)"
+      },
+      "electric_consumption_dhw_month_measured": {
+        "name": "Electric consumption DHW (month, measured)"
       },
       "thermic_yield_month": {
         "name": "Thermic yield total (month)"
@@ -324,29 +330,56 @@
       "scop_month": {
         "name": "SCOP (month)"
       },
+      "scop_month_measured": {
+        "name": "SCOP (month, measured)"
+      },
       "scop_ch_month": {
         "name": "SCOP CH (month)"
+      },
+      "scop_ch_month_measured": {
+        "name": "SCOP CH (month, measured)"
       },
       "scop_dhw_month": {
         "name": "SCOP DHW (month)"
       },
+      "scop_dhw_month_measured": {
+        "name": "SCOP DHW (month, measured)"
+      },
       "scop_day": {
         "name": "SCOP (day)"
+      },
+      "scop_day_measured": {
+        "name": "SCOP (day, measured)"
       },
       "scop_ch_day": {
         "name": "SCOP CH (day)"
       },
+      "scop_ch_day_measured": {
+        "name": "SCOP CH (day, measured)"
+      },
       "scop_dhw_day": {
         "name": "SCOP DHW (day)"
+      },
+      "scop_dhw_day_measured": {
+        "name": "SCOP DHW (day, measured)"
       },
       "electric_consumption_day": {
         "name": "Electric consumption total (day)"
       },
+      "electric_consumption_day_measured": {
+        "name": "Electric consumption total (day, measured)"
+      },
       "electric_consumption_ch_day": {
         "name": "Electric consumption CH (day)"
       },
+      "electric_consumption_ch_day_measured": {
+        "name": "Electric consumption CH (day, measured)"
+      },
       "electric_consumption_dhw_day": {
         "name": "Electric consumption DHW (day)"
+      },
+      "electric_consumption_dhw_day_measured": {
+        "name": "Electric consumption DHW (day, measured)"
       },
       "thermic_yield_day": {
         "name": "Thermic yield total (day)"

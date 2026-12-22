@@ -17,8 +17,10 @@ from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import EnergyConverter
 
 from .const import (
+    CONF_ELECTRIC_ENERGY_SENSOR,
     CONF_HEATER_STEP_POWER,
     DOMAIN,
     ENERGY_SOURCE_QUBE,
@@ -29,8 +31,10 @@ from .helpers import (
     HEATER_MODES,
     THREEWAY_VALVE_KEY,
     active_heater_steps,
+    energy_source,
     entity_data_key as _entity_key,
     has_heater_inputs,
+    sum_entity_values,
     threeway_valve_mode,
 )
 
@@ -175,7 +179,6 @@ async def async_setup_entry(
         QubeMetricSensor(coordinator, hub, version, kind="errors_connect"),
         QubeMetricSensor(coordinator, hub, version, kind="errors_read"),
         QubeInfoSensor(coordinator, hub, version),
-        QubeStandbyPowerSensor(coordinator, hub, version),
     ]
 
     room_sensor = _find_entity(hub, "roomprb_en")
@@ -219,25 +222,44 @@ async def async_setup_entry(
                 for mode in HEATER_MODES
             )
 
-    standby_energy = QubeStandbyEnergySensor(coordinator, hub, version)
-    entities.append(standby_energy)
-    entities.append(
-        QubeTotalEnergyIncludingStandbySensor(coordinator, hub, version, standby_energy)
-    )
+    # With an external meter the electric trackers read the meter, and the
+    # standby sensors (a correction of Qube's own total) are not created.
+    meter_ids: list[str] = list(entry.options.get(CONF_ELECTRIC_ENERGY_SENSOR) or [])
+    if not meter_ids:
+        standby_energy = QubeStandbyEnergySensor(coordinator, hub, version)
+        entities.extend(
+            (
+                QubeStandbyPowerSensor(coordinator, hub, version),
+                standby_energy,
+                QubeTotalEnergyIncludingStandbySensor(
+                    coordinator, hub, version, standby_energy
+                ),
+            )
+        )
 
-    def _make_tracker(base_key: str, reset_period: str) -> TariffEnergyTracker:
+    def _read_meter(_data: dict[str, Any]) -> float | None:
+        return sum_entity_values(
+            hass, meter_ids, EnergyConverter, UnitOfEnergy.KILO_WATT_HOUR
+        )
+
+    def _make_tracker(
+        base_key: str, reset_period: str, *, meter: bool = False
+    ) -> TariffEnergyTracker:
         tracker = TariffEnergyTracker(
             base_key=base_key,
             binary_key=THREEWAY_VALVE_KEY,
             tariffs=list(TARIFF_OPTIONS),
             reset_period=reset_period,
+            reader=_read_meter if meter else None,
+            source=energy_source(meter_ids) if meter else ENERGY_SOURCE_QUBE,
         )
         tracker.set_initial_total(tracker.read(initial_data))
         return tracker
 
-    monthly_electric = _make_tracker(ENERGY_DATA_KEY, "month")
+    use_meter = bool(meter_ids)
+    monthly_electric = _make_tracker(ENERGY_DATA_KEY, "month", meter=use_meter)
     monthly_thermic = _make_tracker(THERMIC_DATA_KEY, "month")
-    daily_electric = _make_tracker(ENERGY_DATA_KEY, "day")
+    daily_electric = _make_tracker(ENERGY_DATA_KEY, "day", meter=use_meter)
     daily_thermic = _make_tracker(THERMIC_DATA_KEY, "day")
 
     # Per tracker: (tariff, translation_key, unique_base). Unique bases are
@@ -993,6 +1015,13 @@ class TariffEnergyTracker:
         return self._totals.get(tariff, 0.0)
 
 
+def _measured_key(translation_key: str, tracker: TariffEnergyTracker) -> str:
+    """Return the translation key; ``<key>_measured`` for a meter-fed tracker."""
+    if tracker.source == ENERGY_SOURCE_QUBE:
+        return translation_key
+    return f"{translation_key}_measured"
+
+
 class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
     """Energy accumulated in the current day/month cycle, per tariff or in total."""
 
@@ -1015,7 +1044,7 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
         super().__init__(coordinator, hub, version)
         self._tracker = tracker
         self._tariff = tariff
-        self._attr_translation_key = translation_key
+        self._attr_translation_key = _measured_key(translation_key, tracker)
         self.entity_id = f"sensor.{self._label}_{translation_key}"
         base = unique_base if tariff is None else f"{unique_base}_{tariff.lower()}"
         self._attr_unique_id = self._scoped_uid(base)
@@ -1035,6 +1064,11 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
             or last_data is None
             or not isinstance(last_data.native_value, (int, float))
         ):
+            return
+        # A total accumulated from another source (Qube, another meter or set
+        # of phases) does not continue here: the cycle starts at zero.
+        stored_source = last_state.attributes.get("energy_source", ENERGY_SOURCE_QUBE)
+        if stored_source != self._tracker.source:
             return
         cycle_start = last_state.attributes.get("cycle_start")
         last_reset = (
@@ -1058,7 +1092,10 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return attributes."""
-        return {"cycle_start": self._tracker.last_reset.isoformat()}
+        return {
+            "cycle_start": self._tracker.last_reset.isoformat(),
+            "energy_source": self._tracker.source,
+        }
 
     def _handle_coordinator_update(self) -> None:
         data = self.coordinator.data or {}
@@ -1089,9 +1126,10 @@ class QubeSCOPSensor(QubeEntity, SensorEntity):
         self._electric = electric_tracker
         self._thermic = thermic_tracker
         self._scope = scope
-        self._attr_translation_key = translation_key
+        self._attr_translation_key = _measured_key(translation_key, electric_tracker)
         self.entity_id = f"sensor.{self._label}_{translation_key}"
         self._attr_unique_id = self._scoped_uid(unique_base)
+        self._attr_extra_state_attributes = {"energy_source": electric_tracker.source}
 
     def _current_totals(self) -> tuple[float, float]:
         if self._scope == "total":

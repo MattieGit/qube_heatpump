@@ -608,6 +608,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-16T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Electric consumption CH (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -667,6 +668,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-01T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Electric consumption CH (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -726,6 +728,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-16T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Electric consumption total (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -785,6 +788,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-16T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Electric consumption DHW (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -844,6 +848,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-01T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Electric consumption DHW (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -1924,6 +1929,7 @@
 # name: test_entities[sensor.qube_1_scop_ch_day-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 SCOP CH (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'CoP',
@@ -1981,6 +1987,7 @@
 # name: test_entities[sensor.qube_1_scop_ch_month-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 SCOP CH (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'CoP',
@@ -2038,6 +2045,7 @@
 # name: test_entities[sensor.qube_1_scop_day-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 SCOP (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'CoP',
@@ -2095,6 +2103,7 @@
 # name: test_entities[sensor.qube_1_scop_dhw_day-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 SCOP DHW (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'CoP',
@@ -2152,6 +2161,7 @@
 # name: test_entities[sensor.qube_1_scop_dhw_month-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 SCOP DHW (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'CoP',
@@ -2209,6 +2219,7 @@
 # name: test_entities[sensor.qube_1_scop_month-state]
   StateSnapshot({
     'attributes': ReadOnlyDict({
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 SCOP (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.MEASUREMENT: 'measurement'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: 'CoP',
@@ -3440,6 +3451,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-16T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Thermic yield CH (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -3499,6 +3511,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-01T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Thermic yield CH (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -3558,6 +3571,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-16T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Thermic yield total (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -3617,6 +3631,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-16T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Thermic yield DHW (day)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -3676,6 +3691,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-01T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Thermic yield DHW (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
@@ -3735,6 +3751,7 @@
     'attributes': ReadOnlyDict({
       'cycle_start': '2026-09-01T07:00:00+00:00',
       <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
       <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Thermic yield total (month)',
       <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
       <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,

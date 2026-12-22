@@ -159,8 +159,14 @@
             "electric_consumption_ch_month": {
                 "name": "Elektriciteitsverbruik CV (maand)"
             },
+            "electric_consumption_ch_month_measured": {
+                "name": "Elektriciteitsverbruik CV (maand, gemeten)"
+            },
             "electric_consumption_dhw_month": {
                 "name": "Elektriciteitsverbruik SWW (maand)"
+            },
+            "electric_consumption_dhw_month_measured": {
+                "name": "Elektriciteitsverbruik SWW (maand, gemeten)"
             },
             "thermic_yield_month": {
                 "name": "Thermische opbrengst totaal (maand)"
@@ -174,29 +180,56 @@
             "scop_month": {
                 "name": "SCOP (maand)"
             },
+            "scop_month_measured": {
+                "name": "SCOP (maand, gemeten)"
+            },
             "scop_ch_month": {
                 "name": "SCOP CV (maand)"
+            },
+            "scop_ch_month_measured": {
+                "name": "SCOP CV (maand, gemeten)"
             },
             "scop_dhw_month": {
                 "name": "SCOP SWW (maand)"
             },
+            "scop_dhw_month_measured": {
+                "name": "SCOP SWW (maand, gemeten)"
+            },
             "scop_day": {
                 "name": "SCOP (dag)"
+            },
+            "scop_day_measured": {
+                "name": "SCOP (dag, gemeten)"
             },
             "scop_ch_day": {
                 "name": "SCOP CV (dag)"
             },
+            "scop_ch_day_measured": {
+                "name": "SCOP CV (dag, gemeten)"
+            },
             "scop_dhw_day": {
                 "name": "SCOP SWW (dag)"
+            },
+            "scop_dhw_day_measured": {
+                "name": "SCOP SWW (dag, gemeten)"
             },
             "electric_consumption_day": {
                 "name": "Elektriciteitsverbruik totaal (dag)"
             },
+            "electric_consumption_day_measured": {
+                "name": "Elektriciteitsverbruik totaal (dag, gemeten)"
+            },
             "electric_consumption_ch_day": {
                 "name": "Elektriciteitsverbruik CV (dag)"
             },
+            "electric_consumption_ch_day_measured": {
+                "name": "Elektriciteitsverbruik CV (dag, gemeten)"
+            },
             "electric_consumption_dhw_day": {
                 "name": "Elektriciteitsverbruik SWW (dag)"
+            },
+            "electric_consumption_dhw_day_measured": {
+                "name": "Elektriciteitsverbruik SWW (dag, gemeten)"
             },
             "thermic_yield_day": {
                 "name": "Thermische opbrengst totaal (dag)"

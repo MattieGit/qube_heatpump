@@ -2,16 +2,66 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import logging
+from typing import TYPE_CHECKING, Any
 
 import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    mock_restore_cache_with_extra_data,
+)
 
-from custom_components.qube_heatpump.const import ENERGY_SOURCE_QUBE
+from custom_components.qube_heatpump.const import (
+    CONF_ELECTRIC_ENERGY_SENSOR,
+    CONF_HEATER_STEP_POWER,
+    ENERGY_SOURCE_QUBE,
+)
 from custom_components.qube_heatpump.helpers import energy_source, sum_entity_values
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import State
+from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import EnergyConverter
 
+from . import async_poll, setup_integration
+
 if TYPE_CHECKING:
+    from unittest.mock import MagicMock
+
+    from freezegun.api import FrozenDateTimeFactory
+
     from homeassistant.core import HomeAssistant
+
+VALVE_KEY = "dout_threewayvlv_val"  # True = DHW, False = CH
+ELECTRIC_KEY = "energy_total_electric"
+THERMIC_KEY = "energy_total_thermic"
+
+CH_DAY = "sensor.qube_1_electric_consumption_ch_day"
+DHW_DAY = "sensor.qube_1_electric_consumption_dhw_day"
+CH_MONTH = "sensor.qube_1_electric_consumption_ch_month"
+SCOP_CH_DAY = "sensor.qube_1_scop_ch_day"
+THERMIC_CH_MONTH = "sensor.qube_1_thermic_yield_ch_month"
+QUBE_ELECTRIC = "sensor.qube_1_energy_total_electric"
+STANDBY_ENTITIES = (
+    "sensor.qube_1_standby_power",
+    "sensor.qube_1_standby_energy",
+    "sensor.qube_1_total_energy_incl_standby",
+)
+# The 11 entities that switch to the meter, and their EN names with a meter
+MEASURED_NAMES = {
+    "electric_consumption_ch_month": "Electric consumption CH (month, measured)",
+    "electric_consumption_dhw_month": "Electric consumption DHW (month, measured)",
+    "electric_consumption_day": "Electric consumption total (day, measured)",
+    "electric_consumption_ch_day": "Electric consumption CH (day, measured)",
+    "electric_consumption_dhw_day": "Electric consumption DHW (day, measured)",
+    "scop_month": "SCOP (month, measured)",
+    "scop_ch_month": "SCOP CH (month, measured)",
+    "scop_dhw_month": "SCOP DHW (month, measured)",
+    "scop_day": "SCOP (day, measured)",
+    "scop_ch_day": "SCOP CH (day, measured)",
+    "scop_dhw_day": "SCOP DHW (day, measured)",
+}
+METER_L1 = {CONF_ELECTRIC_ENERGY_SENSOR: ["sensor.l1"]}
+METER_3P = {CONF_ELECTRIC_ENERGY_SENSOR: ["sensor.l1", "sensor.l2", "sensor.l3"]}
 
 
 def _set(hass: HomeAssistant, entity_id: str, state: str, unit: str | None) -> None:
@@ -66,3 +116,238 @@ def test_energy_source() -> None:
     assert energy_source(None) == ENERGY_SOURCE_QUBE == "qube"
     assert energy_source([]) == "qube"
     assert energy_source(["sensor.l2", "sensor.l1"]) == "sensor.l1, sensor.l2"
+
+
+def _meter(hass: HomeAssistant, entity_id: str, value: float | str) -> None:
+    hass.states.async_set(entity_id, str(value), {"unit_of_measurement": "kWh"})
+
+
+def _value(hass: HomeAssistant, entity_id: str) -> float:
+    return float(hass.states.get(entity_id).state)
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_meter_feeds_consumption_and_scop(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The meter delta is booked, not Qube's; Qube's own register stays."""
+    client_values.update({VALVE_KEY: False, ELECTRIC_KEY: 100.0, THERMIC_KEY: 200.0})
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    _meter(hass, "sensor.l1", 101.0)
+    client_values.update({ELECTRIC_KEY: 105.0, THERMIC_KEY: 204.0})
+    await async_poll(hass, freezer)
+
+    assert _value(hass, CH_DAY) == pytest.approx(1.0)
+    assert _value(hass, SCOP_CH_DAY) == pytest.approx(4.0)
+    assert _value(hass, QUBE_ELECTRIC) == pytest.approx(105.0)
+    for key, name in MEASURED_NAMES.items():
+        state = hass.states.get(f"sensor.qube_1_{key}")
+        assert state.attributes["energy_source"] == "sensor.l1"
+        assert state.attributes["friendly_name"].endswith(name)
+    thermic = hass.states.get(THERMIC_CH_MONTH)
+    assert thermic.attributes["energy_source"] == ENERGY_SOURCE_QUBE
+    assert "measured" not in thermic.attributes["friendly_name"]
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_3P])
+async def test_three_phases_summed(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Every selected phase counts."""
+    client_values[VALVE_KEY] = False
+    for i, entity_id in enumerate(("sensor.l1", "sensor.l2", "sensor.l3")):
+        _meter(hass, entity_id, 10.0 * (i + 1))
+    await setup_integration(hass, mock_config_entry)
+
+    for i, entity_id in enumerate(("sensor.l1", "sensor.l2", "sensor.l3")):
+        _meter(hass, entity_id, 10.0 * (i + 1) + 0.5)
+    await async_poll(hass, freezer)
+
+    assert _value(hass, CH_DAY) == pytest.approx(1.5)
+    assert (
+        hass.states.get(CH_DAY).attributes["energy_source"]
+        == "sensor.l1, sensor.l2, sensor.l3"
+    )
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_3P])
+async def test_one_phase_unavailable_then_back(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Nothing is booked while a phase is out; then the full delta once."""
+    client_values[VALVE_KEY] = False
+    _meter(hass, "sensor.l1", 10.0)
+    _meter(hass, "sensor.l2", 20.0)
+    _meter(hass, "sensor.l3", 30.0)
+    await setup_integration(hass, mock_config_entry)
+
+    hass.states.async_set("sensor.l2", STATE_UNAVAILABLE)
+    for step in (0.1, 0.2):
+        _meter(hass, "sensor.l1", 10.0 + step)
+        _meter(hass, "sensor.l3", 30.0 + step)
+        await async_poll(hass, freezer)
+        assert _value(hass, CH_DAY) == 0.0
+
+    _meter(hass, "sensor.l2", 20.2)
+    await async_poll(hass, freezer)
+
+    assert _value(hass, CH_DAY) == pytest.approx(0.6)
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_meter_split_by_valve(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The three-way valve splits the measured consumption."""
+    client_values[VALVE_KEY] = False
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    _meter(hass, "sensor.l1", 101.0)
+    await async_poll(hass, freezer)
+    client_values[VALVE_KEY] = True
+    _meter(hass, "sensor.l1", 101.5)
+    await async_poll(hass, freezer)
+
+    assert _value(hass, CH_DAY) == pytest.approx(1.0)
+    assert _value(hass, DHW_DAY) == pytest.approx(0.5)
+
+
+def _restore(
+    hass: HomeAssistant, entity_id: str, value: float, source: str | None
+) -> None:
+    now = dt_util.now()
+    cycle_start = dt_util.as_utc(
+        now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    )
+    attributes = {"cycle_start": cycle_start.isoformat()}
+    if source is not None:
+        attributes["energy_source"] = source
+    mock_restore_cache_with_extra_data(
+        hass,
+        [
+            (
+                State(entity_id, str(value), attributes),
+                {"native_value": value, "native_unit_of_measurement": "kWh"},
+            )
+        ],
+    )
+
+
+@pytest.mark.parametrize(
+    ("config_entry_options", "stored_source", "expected"),
+    [
+        ({}, None, 12.5),
+        ({}, "sensor.l1", 0.0),
+        ({}, "sensor.l1, sensor.l2", 0.0),
+        (METER_L1, None, 0.0),
+        (METER_L1, "sensor.l1", 12.5),
+        (METER_L1, "sensor.l1, sensor.l2", 0.0),
+    ],
+)
+async def test_restore_skipped_when_source_changed(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    stored_source: str | None,
+    expected: float,
+) -> None:
+    """A total accumulated from another source starts the cycle at zero."""
+    freezer.move_to("2026-12-15 12:00:00+00:00")
+    _meter(hass, "sensor.l1", 100.0)
+    _restore(hass, CH_MONTH, 12.5, stored_source)
+    await setup_integration(hass, mock_config_entry)
+
+    assert _value(hass, CH_MONTH) == expected
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_thermic_restore_unaffected_by_meter(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Thermic totals keep their value and name with a meter."""
+    freezer.move_to("2026-12-15 12:00:00+00:00")
+    _meter(hass, "sensor.l1", 100.0)
+    _restore(hass, THERMIC_CH_MONTH, 30.0, None)
+    await setup_integration(hass, mock_config_entry)
+
+    state = hass.states.get(THERMIC_CH_MONTH)
+    assert float(state.state) == 30.0
+    assert state.attributes["friendly_name"].endswith("Thermic yield CH (month)")
+
+
+@pytest.mark.parametrize(
+    ("config_entry_options", "created"), [(METER_L1, False), ({}, True)]
+)
+async def test_no_standby_sensors_with_meter(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    created: bool,
+) -> None:
+    """The standby correction is only made for Qube's own total."""
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    for entity_id in STANDBY_ENTITIES:
+        assert (hass.states.get(entity_id) is not None) is created
+
+
+@pytest.mark.parametrize(
+    "config_entry_options", [{**METER_L1, CONF_HEATER_STEP_POWER: 2500}]
+)
+async def test_heater_estimate_kept_with_meter(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """The heater estimate splits the total; it stays with a meter."""
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    assert hass.states.get("sensor.qube_1_heater_energy_ch") is not None
+
+
+async def test_without_option_unchanged(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Without a meter the sensors follow Qube's register under their old names."""
+    client_values.update({VALVE_KEY: False, ELECTRIC_KEY: 100.0})
+    await setup_integration(hass, mock_config_entry)
+
+    client_values[ELECTRIC_KEY] = 102.0
+    await async_poll(hass, freezer)
+
+    assert _value(hass, CH_DAY) == pytest.approx(2.0)
+    for key in MEASURED_NAMES:
+        state = hass.states.get(f"sensor.qube_1_{key}")
+        assert state.attributes["energy_source"] == ENERGY_SOURCE_QUBE
+        assert "measured" not in state.attributes["friendly_name"]
