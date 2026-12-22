@@ -34,6 +34,8 @@ from .const import (
     CONF_DHW_SETPOINT,
     CONF_DHW_START_TIME,
     CONF_DHW_USE_CONTROLLER_SETPOINT,
+    CONF_ELECTRIC_ENERGY_SENSOR,
+    CONF_ELECTRIC_POWER_SENSOR,
     CONF_HEATER_STEP_POWER,
     CONF_HOST,
     CONF_NAME,
@@ -468,6 +470,13 @@ class OptionsFlowHandler(OptionsFlow):
                     CONF_HEATER_STEP_POWER: int(
                         user_input.get(CONF_HEATER_STEP_POWER) or 0
                     ),
+                    # Empty lists remove the external meters again
+                    CONF_ELECTRIC_ENERGY_SENSOR: list(
+                        user_input.get(CONF_ELECTRIC_ENERGY_SENSOR) or []
+                    ),
+                    CONF_ELECTRIC_POWER_SENSOR: list(
+                        user_input.get(CONF_ELECTRIC_POWER_SENSOR) or []
+                    ),
                 }
                 if self._user_input[CONF_THERMOSTAT_ENABLED]:
                     return await self.async_step_thermostat()
@@ -500,6 +509,28 @@ class OptionsFlowHandler(OptionsFlow):
                         step=100,
                         unit_of_measurement="W",
                         mode=NumberSelectorMode.BOX,
+                    )
+                ),
+                vol.Optional(
+                    CONF_ELECTRIC_ENERGY_SENSOR,
+                    description={
+                        "suggested_value": entry.options.get(
+                            CONF_ELECTRIC_ENERGY_SENSOR
+                        )
+                    },
+                ): EntitySelector(
+                    EntitySelectorConfig(
+                        domain="sensor", device_class="energy", multiple=True
+                    )
+                ),
+                vol.Optional(
+                    CONF_ELECTRIC_POWER_SENSOR,
+                    description={
+                        "suggested_value": entry.options.get(CONF_ELECTRIC_POWER_SENSOR)
+                    },
+                ): EntitySelector(
+                    EntitySelectorConfig(
+                        domain="sensor", device_class="power", multiple=True
                     )
                 ),
             }
@@ -618,6 +649,9 @@ class OptionsFlowHandler(OptionsFlow):
                 options.pop(key, None)
         if not collected.get(CONF_HEATER_STEP_POWER):
             options.pop(CONF_HEATER_STEP_POWER, None)
+        for key in (CONF_ELECTRIC_ENERGY_SENSOR, CONF_ELECTRIC_POWER_SENSOR):
+            if not collected.get(key):
+                options.pop(key, None)
 
         update: dict[str, Any] = {"options": options}
         data = dict(entry.data)
