@@ -187,9 +187,10 @@ class TestTariffEnergyTracker:
         assert tracker._last_total == 110.0
         assert tracker._totals["CH"] == 10.0
 
-    def test_tracker_uses_reader(self) -> None:
-        """A custom reader replaces the coordinator key as source."""
-        values = iter([10.0, 10.5, None, 11.5, 2.0, 2.4])
+    @staticmethod
+    def _run(readings: list[float | None]) -> list[float]:
+        """Feed ``readings`` through a reader-backed tracker; return CH totals."""
+        values = iter(readings)
         tracker = TariffEnergyTracker(
             base_key="energy",
             binary_key="tariff",
@@ -200,10 +201,34 @@ class TestTariffEnergyTracker:
         assert tracker.source == "sensor.meter"
         token = dt_util.utcnow()
         totals = []
-        for i in range(6):
+        for i in range(len(readings)):
             tracker.update({"tariff": False}, token + timedelta(seconds=i))
-            totals.append(tracker.get_total("CH"))
-        assert totals == [0.0, 0.5, 0.5, 1.5, 1.5, 1.9]
+            totals.append(round(tracker.get_total("CH"), 6))
+        return totals
+
+    def test_tracker_uses_reader(self) -> None:
+        """A custom reader is the source; a lower read is held, not a new baseline.
+
+        None books nothing; the two lower reads (2.0, 2.4) are pending resets,
+        so nothing is booked and the baseline stays 11.5.
+        """
+        totals = self._run([10.0, 10.5, None, 11.5, 2.0, 2.4])
+        assert totals == [0.0, 0.5, 0.5, 1.5, 1.5, 1.5]
+
+    def test_tracker_ignores_short_dip(self) -> None:
+        """A meter that drops to 0 and recovers books only the real use."""
+        totals = self._run([100.0, 101.0, 0.0, 0.0, 102.0])
+        assert totals == [0.0, 1.0, 1.0, 1.0, 2.0]
+
+    def test_tracker_accepts_confirmed_reset(self) -> None:
+        """Three lower reads in a row are a reset: the baseline moves."""
+        totals = self._run([100.0, 101.0, 0.0, 0.1, 0.2, 0.5])
+        assert totals == [0.0, 1.0, 1.0, 1.0, 1.0, 1.3]
+
+    def test_tracker_unreadable_keeps_reset_count(self) -> None:
+        """An unreadable read neither counts as lower nor clears the count."""
+        totals = self._run([100.0, 0.0, None, 0.0, None, 0.2, 0.5])
+        assert totals == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3]
 
     def test_update_none_base_value(self) -> None:
         """Test update handles None base value."""

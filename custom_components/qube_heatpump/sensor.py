@@ -121,6 +121,11 @@ TOTAL_ENERGY_UNIQUE_BASE = "energy_total_incl_standby"
 # (a restart, failed polls) is skipped rather than guessed.
 HEATER_ENERGY_MAX_INTERVAL_SECONDS = 300
 
+# Consecutive lower readings before a drop of the cumulative total is accepted
+# as a counter reset or a replaced meter. A shorter dip (an external meter
+# reporting 0 while it reconnects) books nothing and keeps the baseline.
+RESET_CONFIRM_READS = 3
+
 SCOP_MAX_EXPECTED = 10.0
 # Minimum electric consumption in a cycle before a SCOP is reported; a few
 # Wh right after a cycle start would otherwise produce wild ratios.
@@ -243,8 +248,9 @@ async def async_setup_entry(
         )
 
     def _make_tracker(
-        base_key: str, reset_period: str, *, meter: bool = False
+        base_key: str, reset_period: str, *, electric: bool = False
     ) -> TariffEnergyTracker:
+        meter = electric and bool(meter_ids)
         tracker = TariffEnergyTracker(
             base_key=base_key,
             binary_key=THREEWAY_VALVE_KEY,
@@ -256,10 +262,9 @@ async def async_setup_entry(
         tracker.set_initial_total(tracker.read(initial_data))
         return tracker
 
-    use_meter = bool(meter_ids)
-    monthly_electric = _make_tracker(ENERGY_DATA_KEY, "month", meter=use_meter)
+    monthly_electric = _make_tracker(ENERGY_DATA_KEY, "month", electric=True)
     monthly_thermic = _make_tracker(THERMIC_DATA_KEY, "month")
-    daily_electric = _make_tracker(ENERGY_DATA_KEY, "day", meter=use_meter)
+    daily_electric = _make_tracker(ENERGY_DATA_KEY, "day", electric=True)
     daily_thermic = _make_tracker(THERMIC_DATA_KEY, "day")
 
     # Per tracker: (tariff, translation_key, unique_base). Unique bases are
@@ -910,6 +915,7 @@ class TariffEnergyTracker:
         self._totals: dict[str, float] = dict.fromkeys(tariffs, 0.0)
         self._current_tariff: str = tariffs[0]
         self._last_total: float | None = None
+        self._lower_reads = 0
         self._reset_period = reset_period
         self._last_reset: datetime = self._cycle_start(dt_util.utcnow())
         self._last_token: datetime | None = None
@@ -1000,10 +1006,17 @@ class TariffEnergyTracker:
             self._last_total = base_float
             return
 
-        delta = base_float - self._last_total
+        if base_float < self._last_total:
+            # Hold the baseline until the drop is confirmed as a reset
+            self._lower_reads += 1
+            if self._lower_reads >= RESET_CONFIRM_READS:
+                self._last_total = base_float
+                self._lower_reads = 0
+            return
+
+        self._lower_reads = 0
+        self._totals[self._current_tariff] += base_float - self._last_total
         self._last_total = base_float
-        if delta > 0:
-            self._totals[self._current_tariff] += delta
 
     def _refresh_current_tariff(self, coordinator_data: dict[str, Any]) -> None:
         state = coordinator_data.get(self.binary_key)

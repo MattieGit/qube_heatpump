@@ -351,3 +351,43 @@ async def test_without_option_unchanged(
         state = hass.states.get(f"sensor.qube_1_{key}")
         assert state.attributes["energy_source"] == ENERGY_SOURCE_QUBE
         assert "measured" not in state.attributes["friendly_name"]
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_meter_missing_entity(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A meter without a state books nothing and logs no error."""
+    client_values[VALVE_KEY] = False
+    await setup_integration(hass, mock_config_entry)
+
+    for step in range(3):
+        client_values[ELECTRIC_KEY] = 46.0 + step
+        await async_poll(hass, freezer)
+        assert _value(hass, CH_DAY) == 0.0
+        assert hass.states.get(SCOP_CH_DAY).state == "unknown"
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_meter_in_wh(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A meter in Wh is converted to kWh."""
+    client_values[VALVE_KEY] = False
+    hass.states.async_set("sensor.l1", "100000", {"unit_of_measurement": "Wh"})
+    await setup_integration(hass, mock_config_entry)
+
+    hass.states.async_set("sensor.l1", "101500", {"unit_of_measurement": "Wh"})
+    await async_poll(hass, freezer)
+
+    assert _value(hass, CH_DAY) == pytest.approx(1.5)
