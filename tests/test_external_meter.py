@@ -41,7 +41,8 @@ def test_sum_converts_units(
 
 
 @pytest.mark.parametrize(
-    "case", ["empty", "missing", "unavailable", "unknown", "abc", "bad_unit"]
+    "case",
+    ["empty", "missing", "unavailable", "unknown", "abc", "nan", "inf", "bad_unit"],
 )
 def test_sum_unreadable(hass: HomeAssistant, case: str) -> None:
     """Any unreadable sensor makes the whole reading unavailable."""

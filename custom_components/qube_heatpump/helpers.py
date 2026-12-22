@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import ipaddress
+import math
 import socket
 from typing import TYPE_CHECKING, Any
 
@@ -115,7 +116,7 @@ def sum_entity_values(
     """Return the sum of the entities' states, converted to ``unit``.
 
     Returns None when the list is empty or any entity is missing, unknown or
-    unavailable, non-numeric or in a unit the converter does not support, so a
+    unavailable, non-numeric, non-finite or in a unit the converter does not support, so a
     partial sum is never reported. A state without a unit is taken as ``unit``.
     """
     if not entity_ids:
@@ -128,6 +129,8 @@ def sum_entity_values(
         try:
             value = float(state.state)
         except (TypeError, ValueError):
+            return None
+        if not math.isfinite(value):
             return None
         from_unit = state.attributes.get("unit_of_measurement")
         if from_unit and from_unit != unit:
