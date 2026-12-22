@@ -235,6 +235,9 @@
       "cop_calc": {
         "name": "COP (calculated)"
       },
+      "cop_measured": {
+        "name": "COP (measured)"
+      },
       "status_code": {
         "name": "Status code"
       },

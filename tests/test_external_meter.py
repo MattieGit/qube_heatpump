@@ -13,6 +13,7 @@ from pytest_homeassistant_custom_component.common import (
 
 from custom_components.qube_heatpump.const import (
     CONF_ELECTRIC_ENERGY_SENSOR,
+    CONF_ELECTRIC_POWER_SENSOR,
     CONF_HEATER_STEP_POWER,
     ENERGY_SOURCE_QUBE,
 )
@@ -391,3 +392,74 @@ async def test_meter_in_wh(
     await async_poll(hass, freezer)
 
     assert _value(hass, CH_DAY) == pytest.approx(1.5)
+
+
+COP_MEASURED = "sensor.qube_1_cop_measured"
+POWER_KEY = "power_thermic"
+POWER_1 = {CONF_ELECTRIC_POWER_SENSOR: ["sensor.p1"]}
+POWER_3P = {CONF_ELECTRIC_POWER_SENSOR: ["sensor.p1", "sensor.p2", "sensor.p3"]}
+
+
+def _power(hass: HomeAssistant, entity_id: str, value: float, unit: str = "W") -> None:
+    hass.states.async_set(entity_id, str(value), {"unit_of_measurement": unit})
+
+
+@pytest.mark.parametrize("config_entry_options", [POWER_1])
+async def test_cop_measured(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Thermal power over the metered electric power; unknown when unreliable."""
+    client_values[POWER_KEY] = 6000.0
+    _power(hass, "sensor.p1", 1500.0)
+    await setup_integration(hass, mock_config_entry)
+    assert _value(hass, COP_MEASURED) == pytest.approx(4.0)
+    state = hass.states.get(COP_MEASURED)
+    assert state.attributes["energy_source"] == "sensor.p1"
+    assert state.attributes["unit_of_measurement"] == "CoP"
+    assert state.attributes["friendly_name"].endswith("COP (measured)")
+
+    _power(hass, "sensor.p1", 1.5, "kW")
+    await async_poll(hass, freezer)
+    assert _value(hass, COP_MEASURED) == pytest.approx(4.0)
+
+    _power(hass, "sensor.p1", 50.0)
+    await async_poll(hass, freezer)
+    assert hass.states.get(COP_MEASURED).state == "unknown"
+
+    _power(hass, "sensor.p1", 500.0)  # ratio 12
+    await async_poll(hass, freezer)
+    assert hass.states.get(COP_MEASURED).state == "unknown"
+
+
+@pytest.mark.parametrize("config_entry_options", [POWER_3P])
+async def test_cop_measured_three_phases(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """Phases are summed; a missing phase makes the COP unknown."""
+    client_values[POWER_KEY] = 6000.0
+    for ent in ("p1", "p2", "p3"):
+        _power(hass, f"sensor.{ent}", 500.0)
+    await setup_integration(hass, mock_config_entry)
+    assert _value(hass, COP_MEASURED) == pytest.approx(4.0)
+
+    hass.states.async_set("sensor.p2", STATE_UNAVAILABLE)
+    await async_poll(hass, freezer)
+    assert hass.states.get(COP_MEASURED).state == "unknown"
+
+
+async def test_no_cop_measured_without_option(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Without the power option the sensor does not exist."""
+    await setup_integration(hass, mock_config_entry)
+    assert hass.states.get(COP_MEASURED) is None

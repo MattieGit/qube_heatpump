@@ -235,6 +235,9 @@
       "cop_calc": {
         "name": "COP (calculated)"
       },
+      "cop_measured": {
+        "name": "COP (measured)"
+      },
       "power_thermic": {
         "name": "Current thermal power"
       },

@@ -379,6 +379,9 @@
             "cop_calc": {
                 "name": "COP (berekend)"
             },
+            "cop_measured": {
+                "name": "COP (gemeten)"
+            },
             "status_code": {
                 "name": "Statuscode"
             },

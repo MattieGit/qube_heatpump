@@ -385,6 +385,7 @@ async def _registered_translation_keys(hass) -> set[tuple[str, str]]:
     from custom_components.qube_heatpump.const import (
         CONF_DHW_SCHEDULE_ENABLED,
         CONF_ELECTRIC_ENERGY_SENSOR,
+        CONF_ELECTRIC_POWER_SENSOR,
         CONF_HEATER_STEP_POWER,
         CONF_HOST,
         CONF_THERMOSTAT_ENABLED,
@@ -397,6 +398,7 @@ async def _registered_translation_keys(hass) -> set[tuple[str, str]]:
     hass.states.async_set(
         "sensor.meter_energy", "100.0", {"unit_of_measurement": "kWh"}
     )
+    hass.states.async_set("sensor.meter_power", "1000", {"unit_of_measurement": "W"})
     all_options = {
         CONF_THERMOSTAT_ENABLED: True,
         CONF_THERMOSTAT_SENSOR: "sensor.room_temp",
@@ -415,7 +417,11 @@ async def _registered_translation_keys(hass) -> set[tuple[str, str]]:
             ("1.2.3.4", all_options),
             (
                 "1.2.3.5",
-                {**all_options, CONF_ELECTRIC_ENERGY_SENSOR: ["sensor.meter_energy"]},
+                {
+                    **all_options,
+                    CONF_ELECTRIC_ENERGY_SENSOR: ["sensor.meter_energy"],
+                    CONF_ELECTRIC_POWER_SENSOR: ["sensor.meter_power"],
+                },
             ),
         )
     ]

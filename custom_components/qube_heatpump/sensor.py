@@ -17,10 +17,11 @@ from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
-from homeassistant.util.unit_conversion import EnergyConverter
+from homeassistant.util.unit_conversion import EnergyConverter, PowerConverter
 
 from .const import (
     CONF_ELECTRIC_ENERGY_SENSOR,
+    CONF_ELECTRIC_POWER_SENSOR,
     CONF_HEATER_STEP_POWER,
     DOMAIN,
     ENERGY_SOURCE_QUBE,
@@ -127,6 +128,9 @@ HEATER_ENERGY_MAX_INTERVAL_SECONDS = 300
 RESET_CONFIRM_READS = 3
 
 SCOP_MAX_EXPECTED = 10.0
+# Minimum measured electric power before a live COP is reported; near-zero
+# standby readings would otherwise produce wild ratios.
+COP_MIN_ELECTRIC_POWER_W = 100.0
 # Minimum electric consumption in a cycle before a SCOP is reported; a few
 # Wh right after a cycle start would otherwise produce wild ratios.
 SCOP_MIN_ELECTRIC_KWH = 0.1
@@ -353,6 +357,10 @@ async def async_setup_entry(
         for electric, thermic, rows in scop_sensors
         for scope, translation_key, unique_base in rows
     )
+
+    power_ids: list[str] = list(entry.options.get(CONF_ELECTRIC_POWER_SENSOR) or [])
+    if power_ids:
+        entities.append(QubeMeasuredCopSensor(coordinator, hub, version, power_ids))
 
     async_add_entities(entities)
 
@@ -1170,3 +1178,44 @@ class QubeSCOPSensor(QubeEntity, SensorEntity):
         self._electric.update(data, token)
         self._thermic.update(data, token)
         super()._handle_coordinator_update()
+
+
+class QubeMeasuredCopSensor(QubeEntity, SensorEntity):
+    """Live COP: Qube's thermal power over the externally measured electric power."""
+
+    _attr_translation_key = "cop_measured"
+    _attr_suggested_display_precision = 1
+    _attr_native_unit_of_measurement = "CoP"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self,
+        coordinator: QubeCoordinator,
+        hub: QubeHub,
+        version: str,
+        power_entity_ids: list[str],
+    ) -> None:
+        """Initialize the measured COP sensor."""
+        super().__init__(coordinator, hub, version)
+        self._power_entity_ids = power_entity_ids
+        self.entity_id = f"sensor.{self._label}_cop_measured"
+        self._attr_unique_id = self._scoped_uid("cop_measured")
+        self._attr_extra_state_attributes = {
+            "energy_source": energy_source(power_entity_ids)
+        }
+
+    @property
+    def native_value(self) -> float | None:
+        """Return thermal / electric power, or None when it is not meaningful."""
+        thermic = (self.coordinator.data or {}).get("power_thermic")
+        electric = sum_entity_values(
+            self.hass, self._power_entity_ids, PowerConverter, UnitOfPower.WATT
+        )
+        if thermic is None or electric is None:
+            return None
+        if electric < COP_MIN_ELECTRIC_POWER_W:
+            return None
+        cop = float(thermic) / electric
+        if cop < 0 or cop > SCOP_MAX_EXPECTED:
+            return None
+        return round(cop, 1)
