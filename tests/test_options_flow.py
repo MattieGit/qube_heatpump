@@ -418,3 +418,23 @@ async def test_options_meter_fields_prefilled(
     }
     assert suggested[CONF_ELECTRIC_ENERGY_SENSOR] == ["sensor.l1", "sensor.l2"]
     assert suggested[CONF_ELECTRIC_POWER_SENSOR] == ["sensor.p1"]
+
+
+async def test_options_meter_selectors_exclude_own_entities(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """The integration's own energy and power sensors cannot be picked as a meter."""
+    await setup_integration(hass, mock_config_entry)
+    result = await _start_options_flow(hass, mock_config_entry)
+    selectors = {
+        str(key): value
+        for key, value in result["data_schema"].schema.items()
+        if str(key) in (CONF_ELECTRIC_ENERGY_SENSOR, CONF_ELECTRIC_POWER_SENSOR)
+    }
+    assert len(selectors) == 2
+    for selector in selectors.values():
+        excluded = selector.config["exclude_entities"]
+        assert "sensor.qube_1_energy_total_electric" in excluded
+        assert "sensor.qube_1_power_electric" in excluded

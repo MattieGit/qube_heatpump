@@ -18,6 +18,7 @@ from homeassistant.config_entries import (
     OptionsFlow,
 )
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
@@ -484,6 +485,13 @@ class OptionsFlowHandler(OptionsFlow):
                     return await self.async_step_dhw_schedule()
                 return self._save_options()
 
+        # The integration's own energy and power sensors are no meter
+        own_entities = [
+            reg.entity_id
+            for reg in er.async_entries_for_config_entry(
+                er.async_get(self.hass), entry.entry_id
+            )
+        ]
         schema = vol.Schema(
             {
                 vol.Required(CONF_HOST, default=current_host): TextSelector(),
@@ -520,7 +528,10 @@ class OptionsFlowHandler(OptionsFlow):
                     },
                 ): EntitySelector(
                     EntitySelectorConfig(
-                        domain="sensor", device_class="energy", multiple=True
+                        domain="sensor",
+                        device_class="energy",
+                        multiple=True,
+                        exclude_entities=own_entities,
                     )
                 ),
                 vol.Optional(
@@ -530,7 +541,10 @@ class OptionsFlowHandler(OptionsFlow):
                     },
                 ): EntitySelector(
                     EntitySelectorConfig(
-                        domain="sensor", device_class="power", multiple=True
+                        domain="sensor",
+                        device_class="power",
+                        multiple=True,
+                        exclude_entities=own_entities,
                     )
                 ),
             }
