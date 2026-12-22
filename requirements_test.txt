@@ -3,4 +3,7 @@ pytest>=8.0
 # (0.13.365 == HA 2026.9.2, requires Python >= 3.14). Bump deliberately
 # together with a local run; a new syrupy major rewrites the .ambr snapshots.
 pytest-homeassistant-custom-component==0.13.365
+# habluetooth 10 (2026-12-20) dropped util.recover_adapter, which the 0.13.365
+# plugin's mock_bluetooth_adapters fixture patches; keep the verified version.
+habluetooth==5.8.0
 python-qube-heatpump>=1.18.0
