@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -140,11 +141,11 @@ async def test_meter_feeds_consumption_and_scop(
     _meter(hass, "sensor.l1", 100.0)
     await setup_integration(hass, mock_config_entry)
 
-    _meter(hass, "sensor.l1", 101.0)
-    client_values.update({ELECTRIC_KEY: 105.0, THERMIC_KEY: 204.0})
+    _meter(hass, "sensor.l1", 100.5)
+    client_values.update({ELECTRIC_KEY: 105.0, THERMIC_KEY: 202.0})
     await async_poll(hass, freezer)
 
-    assert _value(hass, CH_DAY) == pytest.approx(1.0)
+    assert _value(hass, CH_DAY) == pytest.approx(0.5)
     assert _value(hass, SCOP_CH_DAY) == pytest.approx(4.0)
     assert _value(hass, QUBE_ELECTRIC) == pytest.approx(105.0)
     for key, name in MEASURED_NAMES.items():
@@ -171,10 +172,10 @@ async def test_three_phases_summed(
     await setup_integration(hass, mock_config_entry)
 
     for i, entity_id in enumerate(("sensor.l1", "sensor.l2", "sensor.l3")):
-        _meter(hass, entity_id, 10.0 * (i + 1) + 0.5)
+        _meter(hass, entity_id, 10.0 * (i + 1) + 0.1)
     await async_poll(hass, freezer)
 
-    assert _value(hass, CH_DAY) == pytest.approx(1.5)
+    assert _value(hass, CH_DAY) == pytest.approx(0.3)
     assert (
         hass.states.get(CH_DAY).attributes["energy_source"]
         == "sensor.l1, sensor.l2, sensor.l3"
@@ -198,16 +199,16 @@ async def test_one_phase_unavailable_then_back(
     await setup_integration(hass, mock_config_entry)
 
     hass.states.async_set("sensor.l2", STATE_UNAVAILABLE)
-    for step in (0.1, 0.2):
+    for step in (0.05, 0.1):
         _meter(hass, "sensor.l1", 10.0 + step)
         _meter(hass, "sensor.l3", 30.0 + step)
         await async_poll(hass, freezer)
         assert _value(hass, CH_DAY) == 0.0
 
-    _meter(hass, "sensor.l2", 20.2)
+    _meter(hass, "sensor.l2", 20.1)
     await async_poll(hass, freezer)
 
-    assert _value(hass, CH_DAY) == pytest.approx(0.6)
+    assert _value(hass, CH_DAY) == pytest.approx(0.3)
     assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
 
 
@@ -224,14 +225,14 @@ async def test_meter_split_by_valve(
     _meter(hass, "sensor.l1", 100.0)
     await setup_integration(hass, mock_config_entry)
 
-    _meter(hass, "sensor.l1", 101.0)
+    _meter(hass, "sensor.l1", 100.4)
     await async_poll(hass, freezer)
     client_values[VALVE_KEY] = True
-    _meter(hass, "sensor.l1", 101.5)
+    _meter(hass, "sensor.l1", 100.6)
     await async_poll(hass, freezer)
 
-    assert _value(hass, CH_DAY) == pytest.approx(1.0)
-    assert _value(hass, DHW_DAY) == pytest.approx(0.5)
+    assert _value(hass, CH_DAY) == pytest.approx(0.4)
+    assert _value(hass, DHW_DAY) == pytest.approx(0.2)
 
 
 def _restore(
@@ -388,10 +389,10 @@ async def test_meter_in_wh(
     hass.states.async_set("sensor.l1", "100000", {"unit_of_measurement": "Wh"})
     await setup_integration(hass, mock_config_entry)
 
-    hass.states.async_set("sensor.l1", "101500", {"unit_of_measurement": "Wh"})
+    hass.states.async_set("sensor.l1", "100400", {"unit_of_measurement": "Wh"})
     await async_poll(hass, freezer)
 
-    assert _value(hass, CH_DAY) == pytest.approx(1.5)
+    assert _value(hass, CH_DAY) == pytest.approx(0.4)
 
 
 COP_MEASURED = "sensor.qube_1_cop_measured"
@@ -463,3 +464,59 @@ async def test_no_cop_measured_without_option(
     """Without the power option the sensor does not exist."""
     await setup_integration(hass, mock_config_entry)
     assert hass.states.get(COP_MEASURED) is None
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_meter_zero_longer_than_confirm_then_recovery(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A meter at 0 for longer than the reset check does not book its lifetime.
+
+    The third zero moves the baseline to 0; the jump back to 5001.2 exceeds the
+    plausible power, so the baseline moves there and nothing more is booked.
+    """
+    client_values[VALVE_KEY] = False
+    _meter(hass, "sensor.l1", 5000.0)
+    await setup_integration(hass, mock_config_entry)
+
+    freezer.tick(timedelta(minutes=5))
+    _meter(hass, "sensor.l1", 5001.0)
+    await async_poll(hass, freezer)
+    assert _value(hass, CH_DAY) == pytest.approx(1.0)
+
+    for _ in range(4):
+        _meter(hass, "sensor.l1", 0.0)
+        await async_poll(hass, freezer)
+    _meter(hass, "sensor.l1", 5001.2)
+    await async_poll(hass, freezer)
+    assert _value(hass, CH_DAY) == pytest.approx(1.0)
+
+    _meter(hass, "sensor.l1", 5001.3)
+    await async_poll(hass, freezer)
+    assert _value(hass, CH_DAY) == pytest.approx(1.1)
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_meter_zero_at_setup_then_real_value(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A meter showing 0 at startup does not book its lifetime total later."""
+    client_values[VALVE_KEY] = False
+    _meter(hass, "sensor.l1", 0.0)
+    await setup_integration(hass, mock_config_entry)
+
+    _meter(hass, "sensor.l1", 5000.0)
+    await async_poll(hass, freezer)
+    assert _value(hass, CH_DAY) == 0.0
+
+    _meter(hass, "sensor.l1", 5000.5)
+    await async_poll(hass, freezer)
+    assert _value(hass, CH_DAY) == pytest.approx(0.5)

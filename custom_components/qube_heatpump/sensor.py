@@ -127,6 +127,14 @@ HEATER_ENERGY_MAX_INTERVAL_SECONDS = 300
 # reporting 0 while it reconnects) books nothing and keeps the baseline.
 RESET_CONFIRM_READS = 3
 
+# Highest average power (kW) believed for an external meter between two
+# readings; a larger step (a meter back from 0, or a baseline taken while it
+# showed 0) is not booked and the baseline moves to the new reading. The step
+# is measured over at least one minute, so a meter updating in coarse steps
+# still counts. Qube's own counter is not capped.
+MAX_PLAUSIBLE_POWER_KW = 30.0
+MIN_PLAUSIBLE_INTERVAL_HOURS = 60 / 3600
+
 SCOP_MAX_EXPECTED = 10.0
 # Minimum measured electric power before a live COP is reported; near-zero
 # standby readings would otherwise produce wild ratios.
@@ -923,6 +931,8 @@ class TariffEnergyTracker:
         self._totals: dict[str, float] = dict.fromkeys(tariffs, 0.0)
         self._current_tariff: str = tariffs[0]
         self._last_total: float | None = None
+        # When _last_total was last set or a delta booked (for the meter cap)
+        self._last_total_at: datetime | None = None
         self._lower_reads = 0
         self._reset_period = reset_period
         self._last_reset: datetime = self._cycle_start(dt_util.utcnow())
@@ -959,12 +969,14 @@ class TariffEnergyTracker:
 
     def set_initial_total(self, total: float | None) -> None:
         """Set initial total."""
+        self._lower_reads = 0
         if total is None:
             return
         try:
             self._last_total = float(total)
         except (TypeError, ValueError):
             self._last_total = None
+        self._last_total_at = dt_util.utcnow()
 
     def read(self, coordinator_data: dict[str, Any]) -> float | None:
         """Return the current cumulative total from the source, or None."""
@@ -1010,21 +1022,45 @@ class TariffEnergyTracker:
         if base_float is None:
             return
 
+        now = token or dt_util.utcnow()
         if self._last_total is None:
-            self._last_total = base_float
+            self._set_baseline(base_float, now)
             return
 
         if base_float < self._last_total:
             # Hold the baseline until the drop is confirmed as a reset
             self._lower_reads += 1
             if self._lower_reads >= RESET_CONFIRM_READS:
-                self._last_total = base_float
-                self._lower_reads = 0
+                self._set_baseline(base_float, now)
             return
 
         self._lower_reads = 0
-        self._totals[self._current_tariff] += base_float - self._last_total
-        self._last_total = base_float
+        delta = base_float - self._last_total
+        if delta <= 0:
+            return
+        if self._implausible(delta, now):
+            self._set_baseline(base_float, now)
+            return
+        self._totals[self._current_tariff] += delta
+        self._set_baseline(base_float, now)
+
+    def _set_baseline(self, total: float, at: datetime) -> None:
+        self._last_total = total
+        self._last_total_at = at
+        self._lower_reads = 0
+
+    def _implausible(self, delta: float, now: datetime) -> bool:
+        """Return True when a meter step exceeds the plausible power."""
+        if self.source == ENERGY_SOURCE_QUBE:
+            return False
+        if self._last_total_at is None:
+            hours = MIN_PLAUSIBLE_INTERVAL_HOURS
+        else:
+            hours = max(
+                (now - self._last_total_at).total_seconds() / 3600,
+                MIN_PLAUSIBLE_INTERVAL_HOURS,
+            )
+        return delta > MAX_PLAUSIBLE_POWER_KW * hours
 
     def _refresh_current_tariff(self, coordinator_data: dict[str, Any]) -> None:
         state = coordinator_data.get(self.binary_key)

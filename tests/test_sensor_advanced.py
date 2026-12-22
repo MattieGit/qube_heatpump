@@ -202,9 +202,33 @@ class TestTariffEnergyTracker:
         token = dt_util.utcnow()
         totals = []
         for i in range(len(readings)):
-            tracker.update({"tariff": False}, token + timedelta(seconds=i))
+            # Five minutes apart: every step stays below the plausibility cap
+            tracker.update({"tariff": False}, token + timedelta(minutes=5 * i))
             totals.append(round(tracker.get_total("CH"), 6))
         return totals
+
+    def test_qube_tracker_has_no_cap(self) -> None:
+        """Qube's own counter is booked whatever the step (no plausibility cap)."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        token = dt_util.utcnow()
+        tracker.set_initial_total(100.0)
+        tracker.update(
+            {"energy": 150.0, "tariff": False}, token + timedelta(seconds=15)
+        )
+        assert tracker.get_total("CH") == 50.0
+
+    def test_set_initial_total_clears_pending_reset(self) -> None:
+        """A new baseline drops a pending reset count."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        tracker.set_initial_total(100.0)
+        tracker.update({"energy": 0.0, "tariff": False}, dt_util.utcnow())
+        assert tracker._lower_reads == 1
+        tracker.set_initial_total(100.0)
+        assert tracker._lower_reads == 0
 
     def test_tracker_uses_reader(self) -> None:
         """A custom reader is the source; a lower read is held, not a new baseline.
