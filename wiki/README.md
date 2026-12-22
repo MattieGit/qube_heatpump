@@ -336,7 +336,7 @@ Beyond raw Modbus registers, the integration creates several computed sensors. A
 
 | Entity | Description | Source |
 |--------|-------------|--------|
-| `sensor.qube_standby_power` | Fixed 17W standby power | estimate by the integration (not updated with an external meter) |
+| `sensor.qube_standby_power` | Fixed 17W standby power (only without an external energy meter) | estimate by the integration (not updated with an external meter) |
 | `sensor.qube_standby_energy` | Accumulated standby consumption (kWh) | estimate by the integration (not updated with an external meter) |
 | `sensor.qube_total_energy_incl_standby` | Total consumption including standby | Qube register plus estimate (not updated with an external meter) |
 | `sensor.qube_electric_consumption_ch_month` | Monthly CH (Central Heating) electrical consumption | Qube register, external meter (when configured) |
@@ -347,7 +347,7 @@ Beyond raw Modbus registers, the integration creates several computed sensors. A
 
 With an [external electricity meter](#external-electricity-meter) the standby sensors are no longer updated, because the meter already includes standby.
 
-The electric totals from the heat pump (`sensor.qube_energy_total_electric`, register 69) and the calculated power (`sensor.qube_power_electric`, register 61) **exclude standby consumption**. The `standby_*` and `total_energy_incl_standby` sensors add a fixed 17W to compensate. Keep this in mind when comparing COP/SCOP figures with a utility meter.
+The electric totals from the heat pump (`sensor.qube_energy_total_electric`, register 69) and the calculated power (`sensor.qube_power_electric`, register 61) **exclude standby consumption**. Without an external energy meter, the `standby_*` and `total_energy_incl_standby` sensors add a fixed 17W to compensate. Keep this in mind when comparing COP/SCOP figures with a utility meter.
 
 All day/month/SCOP sensors are derived from the two totalisers (registers 69 and 71). If those stop advancing, every derived sensor freezes with them; `binary_sensor.qube_energy_totals_stale` flags that situation.
 
@@ -383,8 +383,8 @@ By default every electric value comes from the Qube's own registers. If you have
 
 | Option | What to select | What it changes |
 |--------|----------------|-----------------|
-| **Electric energy sensor(s)** | `total_increasing` sensors in kWh (Wh and MWh are converted) | The 11 consumption and SCOP sensors below use the meter |
-| **Electric power sensor(s)** | Power sensors in W (kW is converted) | Adds `sensor.qube_cop_measured` ("COP (measured)") |
+| **Electricity meter (energy)** | `total_increasing` sensors in kWh (Wh and MWh are converted) | The 11 consumption and SCOP sensors below use the meter |
+| **Electricity meter (power)** | Power sensors in W (kW is converted) | Adds `sensor.qube_cop_measured` ("COP (measured)") |
 
 **What the meter must measure.** Only the heat pump group, never a whole-house (P1) meter, otherwise the SCOP is meaningless. A three-phase meter that gives one sensor per phase is fine: select all phases in the same field and they are added up, no sum helper needed. If one of the selected sensors is unavailable, unknown or in a unit that is not energy (or power), the whole reading is unavailable and nothing is booked, never a partial sum.
 
@@ -396,9 +396,9 @@ By default every electric value comes from the Qube's own registers. If you have
 | `sensor.qube_electric_consumption_day`, `_ch_day`, `_dhw_day` | external meter |
 | `sensor.qube_scop_month`, `_ch_month`, `_dhw_month`, `_day`, `_ch_day`, `_dhw_day` | thermal yield from the Qube registers, electricity from the external meter |
 
-The meter's energy is split between CH and DHW by the three-way valve at each poll, exactly like the Qube's own totals. Values are sampled at each poll (15 seconds), so the split follows the valve with up to one poll delay. The backup heater estimate (`sensor.qube_heater_energy_ch` / `_dhw`) is part of the measured total, not on top of it, and the meter also includes the pumps and controller, so the SCOP comes out lower than with the Qube's registers.
+The meter's energy is split between CH and DHW by the three-way valve at each poll, exactly like the Qube's own totals. Values are sampled at each poll (15 seconds), so the split follows the valve, and `sensor.qube_cop_measured` follows the meter, with up to one poll delay. The backup heater estimate (`sensor.qube_heater_energy_ch` / `_dhw`) is part of the measured total, not on top of it, and the meter also includes the pumps and controller, so the SCOP comes out lower than with the Qube's registers.
 
-**What is not created.** The meter already includes standby consumption, so `sensor.qube_standby_power`, `sensor.qube_standby_energy` and `sensor.qube_total_energy_incl_standby` are no longer updated while an energy meter is set. Their entities stay in the registry as unavailable until you delete them; they come back when you clear the option.
+**Standby sensors are no longer updated.** The meter already includes standby consumption, so `sensor.qube_standby_power`, `sensor.qube_standby_energy` and `sensor.qube_total_energy_incl_standby` are no longer updated while an energy meter is set. Their entities stay in the registry as unavailable until you delete them; they come back when you clear the option.
 
 **What stays on the Qube, and why.** `sensor.qube_power_electric`, `sensor.qube_energy_total_electric`, `sensor.qube_cop_calc`, the thermal sensors and the heater estimates keep the controller's own values. They are registers of the controller, and keeping them lets you compare the Qube's calculation with your meter.
 
