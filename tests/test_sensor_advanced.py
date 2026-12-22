@@ -230,6 +230,38 @@ class TestTariffEnergyTracker:
         tracker.set_initial_total(100.0)
         assert tracker._lower_reads == 0
 
+    def test_reading_ok(self) -> None:
+        """reading_ok follows the last read and a pending reset."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        tracker.set_initial_total(None)
+        assert not tracker.reading_ok
+        tracker.set_initial_total(100.0)
+        assert tracker.reading_ok
+        token = dt_util.utcnow()
+        tracker.update({"tariff": False}, token + timedelta(seconds=15))
+        assert not tracker.reading_ok
+        tracker.update({"energy": 50.0, "tariff": False}, token + timedelta(seconds=30))
+        assert not tracker.reading_ok
+        tracker.update(
+            {"energy": 101.0, "tariff": False}, token + timedelta(seconds=45)
+        )
+        assert tracker.reading_ok
+
+    def test_rollover_clears_partial_cycle(self) -> None:
+        """A new cycle is complete again."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        tracker.partial_cycle = True
+        tracker.update({"energy": 1.0, "tariff": False}, tracker.last_reset)
+        assert tracker.partial_cycle
+        tracker.update(
+            {"energy": 1.0, "tariff": False}, tracker.last_reset + timedelta(days=40)
+        )
+        assert not tracker.partial_cycle
+
     def test_tracker_uses_reader(self) -> None:
         """A custom reader is the source; a lower read is held, not a new baseline.
 
@@ -609,6 +641,8 @@ def _make_scop_sensor(
     electric_tracker = MagicMock()
     electric_tracker.tariffs = ["CH", "DHW"]
     electric_tracker.get_total = MagicMock(side_effect=electric.__getitem__)
+    electric_tracker.reading_ok = True
+    electric_tracker.partial_cycle = False
 
     thermic_tracker = MagicMock()
     thermic_tracker.tariffs = ["CH", "DHW"]

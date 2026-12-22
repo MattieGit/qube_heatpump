@@ -520,3 +520,142 @@ async def test_meter_zero_at_setup_then_real_value(
     _meter(hass, "sensor.l1", 5000.5)
     await async_poll(hass, freezer)
     assert _value(hass, CH_DAY) == pytest.approx(0.5)
+
+
+SCOP_CH_MONTH = "sensor.qube_1_scop_ch_month"
+THERMIC_CH_DAY = "sensor.qube_1_thermic_yield_ch_day"
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_scop_unknown_while_meter_unreadable(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """SCOP is unknown while the meter is unreadable or a reset is pending."""
+    client_values.update({VALVE_KEY: False, THERMIC_KEY: 200.0})
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    _meter(hass, "sensor.l1", 100.5)
+    client_values[THERMIC_KEY] = 202.0
+    await async_poll(hass, freezer)
+    assert _value(hass, SCOP_CH_DAY) == pytest.approx(4.0)
+
+    hass.states.async_set("sensor.l1", STATE_UNAVAILABLE)
+    client_values[THERMIC_KEY] = 203.0
+    await async_poll(hass, freezer)
+    assert hass.states.get(SCOP_CH_DAY).state == "unknown"
+    assert _value(hass, CH_DAY) == pytest.approx(0.5)
+
+    _meter(hass, "sensor.l1", 0.0)
+    await async_poll(hass, freezer)
+    assert hass.states.get(SCOP_CH_DAY).state == "unknown"
+
+    _meter(hass, "sensor.l1", 100.75)
+    await async_poll(hass, freezer)
+    assert _value(hass, SCOP_CH_DAY) == pytest.approx(4.0)
+
+
+def _restore_many(hass: HomeAssistant, rows: list[tuple[str, float, dict]]) -> None:
+    mock_restore_cache_with_extra_data(
+        hass,
+        [
+            (
+                State(entity_id, str(value), attributes),
+                {"native_value": value, "native_unit_of_measurement": "kWh"},
+            )
+            for entity_id, value, attributes in rows
+        ],
+    )
+
+
+def _cycle_starts() -> tuple[str, str]:
+    """Return this month's and today's local cycle start as UTC ISO strings."""
+    now = dt_util.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    month = dt_util.as_utc(now.replace(day=1)).isoformat()
+    return month, dt_util.as_utc(now).isoformat()
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_scop_unknown_after_source_switch_mid_cycle(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """After a switch the electric total covers part of the cycle: no SCOP yet."""
+    freezer.move_to("2026-12-15 12:00:00+00:00")
+    month, day = _cycle_starts()
+    qube_month = {"cycle_start": month, "energy_source": ENERGY_SOURCE_QUBE}
+    qube_day = {"cycle_start": day, "energy_source": ENERGY_SOURCE_QUBE}
+    _restore_many(
+        hass,
+        [
+            (CH_MONTH, 12.5, qube_month),
+            (THERMIC_CH_MONTH, 1.0, qube_month),
+            (CH_DAY, 2.5, qube_day),
+            (THERMIC_CH_DAY, 1.0, qube_day),
+        ],
+    )
+    client_values.update({VALVE_KEY: False, THERMIC_KEY: 200.0})
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    _meter(hass, "sensor.l1", 100.5)
+    client_values[THERMIC_KEY] = 201.0
+    await async_poll(hass, freezer)
+    assert _value(hass, CH_MONTH) == pytest.approx(0.5)
+    assert _value(hass, THERMIC_CH_MONTH) == pytest.approx(2.0)
+    assert hass.states.get(SCOP_CH_MONTH).state == "unknown"
+    assert hass.states.get(SCOP_CH_DAY).state == "unknown"
+    assert hass.states.get(CH_MONTH).attributes["partial_cycle"] is True
+
+    # The next month starts complete
+    next_month = dt_util.now().replace(
+        year=2027, month=1, day=1, hour=0, minute=5, second=0, microsecond=0
+    )
+    freezer.move_to(next_month)
+    _meter(hass, "sensor.l1", 100.7)
+    client_values[THERMIC_KEY] = 201.8
+    await async_poll(hass, freezer)
+    assert _value(hass, SCOP_CH_MONTH) == pytest.approx(4.0)
+    assert _value(hass, SCOP_CH_DAY) == pytest.approx(4.0)
+    assert "partial_cycle" not in hass.states.get(CH_MONTH).attributes
+
+
+@pytest.mark.parametrize("config_entry_options", [METER_L1])
+async def test_partial_cycle_survives_restart(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """A restart after a mid-cycle switch keeps the month SCOP unknown."""
+    freezer.move_to("2026-12-15 12:00:00+00:00")
+    month, _ = _cycle_starts()
+    _restore_many(
+        hass,
+        [
+            (
+                CH_MONTH,
+                0.5,
+                {
+                    "cycle_start": month,
+                    "energy_source": "sensor.l1",
+                    "partial_cycle": True,
+                },
+            ),
+            (THERMIC_CH_MONTH, 2.0, {"cycle_start": month}),
+        ],
+    )
+    client_values.update({VALVE_KEY: False, THERMIC_KEY: 200.0})
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    assert _value(hass, CH_MONTH) == pytest.approx(0.5)
+    assert hass.states.get(SCOP_CH_MONTH).state == "unknown"

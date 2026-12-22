@@ -934,6 +934,10 @@ class TariffEnergyTracker:
         # When _last_total was last set or a delta booked (for the meter cap)
         self._last_total_at: datetime | None = None
         self._lower_reads = 0
+        self._read_ok = False
+        # The cycle total covers only part of the cycle (the source changed
+        # mid-cycle); cleared when the next cycle starts.
+        self.partial_cycle = False
         self._reset_period = reset_period
         self._last_reset: datetime = self._cycle_start(dt_util.utcnow())
         self._last_token: datetime | None = None
@@ -948,6 +952,15 @@ class TariffEnergyTracker:
         """Return last reset time."""
         return self._last_reset
 
+    @property
+    def reading_ok(self) -> bool:
+        """Return True when the last reading was usable and no reset is pending."""
+        return self._read_ok and self._lower_reads == 0
+
+    def restore_applies(self, last_reset: datetime | None) -> bool:
+        """Return True when a value from the cycle starting at last_reset counts."""
+        return last_reset is None or dt_util.as_utc(last_reset) >= self._last_reset
+
     def restore_total(
         self, tariff: str, value: float, last_reset: datetime | None
     ) -> None:
@@ -957,14 +970,10 @@ class TariffEnergyTracker:
         from an earlier cycle is discarded so that a restart across a day or
         month boundary starts the new cycle at zero.
         """
-        if tariff not in self._totals:
+        if tariff not in self._totals or not self.restore_applies(last_reset):
             return
         if last_reset is not None:
-            last_reset = dt_util.as_utc(last_reset)
-            if last_reset < self._last_reset:
-                return
-            if last_reset > self._last_reset:
-                self._last_reset = last_reset
+            self._last_reset = max(self._last_reset, dt_util.as_utc(last_reset))
         self._totals[tariff] = max(0.0, value)
 
     def set_initial_total(self, total: float | None) -> None:
@@ -976,6 +985,8 @@ class TariffEnergyTracker:
             self._last_total = float(total)
         except (TypeError, ValueError):
             self._last_total = None
+            return
+        self._read_ok = True
         self._last_total_at = dt_util.utcnow()
 
     def read(self, coordinator_data: dict[str, Any]) -> float | None:
@@ -997,6 +1008,7 @@ class TariffEnergyTracker:
         start = self._cycle_start(reference)
         if start > self._last_reset:
             self._last_reset = start
+            self.partial_cycle = False
             for tariff in self._totals:
                 self._totals[tariff] = 0.0
 
@@ -1019,6 +1031,7 @@ class TariffEnergyTracker:
         self._refresh_current_tariff(coordinator_data)
 
         base_float = self.read(coordinator_data)
+        self._read_ok = base_float is not None
         if base_float is None:
             return
 
@@ -1122,17 +1135,22 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
             or not isinstance(last_data.native_value, (int, float))
         ):
             return
-        # A total accumulated from another source (Qube, another meter or set
-        # of phases) does not continue here: the cycle starts at zero.
-        stored_source = last_state.attributes.get("energy_source", ENERGY_SOURCE_QUBE)
-        if stored_source != self._tracker.source:
-            return
         cycle_start = last_state.attributes.get("cycle_start")
         last_reset = (
             dt_util.parse_datetime(cycle_start)
             if isinstance(cycle_start, str)
             else None
         )
+        # A total accumulated from another source (Qube, another meter or set
+        # of phases) does not continue here: the cycle starts at zero, and
+        # covers only part of it when the old total was from this cycle.
+        stored_source = last_state.attributes.get("energy_source", ENERGY_SOURCE_QUBE)
+        switched = stored_source != self._tracker.source
+        partial = switched or last_state.attributes.get("partial_cycle") is True
+        if partial and self._tracker.restore_applies(last_reset):
+            self._tracker.partial_cycle = True
+        if switched:
+            return
         self._tracker.restore_total(
             self._tariff, float(last_data.native_value), last_reset
         )
@@ -1149,10 +1167,13 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return attributes."""
-        return {
+        attributes: dict[str, Any] = {
             "cycle_start": self._tracker.last_reset.isoformat(),
             "energy_source": self._tracker.source,
         }
+        if self._tracker.partial_cycle:
+            attributes["partial_cycle"] = True
+        return attributes
 
     def _handle_coordinator_update(self) -> None:
         data = self.coordinator.data or {}
@@ -1199,7 +1220,14 @@ class QubeSCOPSensor(QubeEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the cycle SCOP, or None while it cannot be computed sensibly."""
+        """Return the cycle SCOP, or None while it cannot be computed sensibly.
+
+        None also while the electric source is unreadable or a reset is
+        pending (thermal energy would keep counting without electric), and
+        while the electric total covers only part of the cycle.
+        """
+        if not self._electric.reading_ok or self._electric.partial_cycle:
+            return None
         elec, therm = self._current_totals()
         if elec < SCOP_MIN_ELECTRIC_KWH:
             return None
