@@ -68,14 +68,18 @@
           "name": "Device name",
           "thermostat_enabled": "Enable virtual thermostat",
           "dhw_schedule_enabled": "Enable DHW schedule",
-          "heater_step_power": "Backup heater step power"
+          "heater_step_power": "Backup heater step power",
+          "electric_energy_sensor": "Electricity meter (energy)",
+          "electric_power_sensor": "Electricity meter (power)"
         },
         "data_description": {
           "host": "Enter the IP address or hostname of your Qube heat pump (e.g. 192.168.1.50).",
           "name": "Name for this heat pump. Changing it renames the device; existing entity IDs keep their prefix.",
           "thermostat_enabled": "Use an external temperature sensor to control heating/cooling demand.",
           "dhw_schedule_enabled": "Schedule daily DHW (hot water) heating at a fixed time.",
-          "heater_step_power": "Power of one backup heater step in watts, see the type plate or the installer documents (for example 2500). For steps of different power, enter the average. Used to estimate the heater energy for space heating and hot water; leave empty to turn the estimate off."
+          "heater_step_power": "Power of one backup heater step in watts, see the type plate or the installer documents (for example 2500). For steps of different power, enter the average. Used to estimate the heater energy for space heating and hot water; leave empty to turn the estimate off.",
+          "electric_energy_sensor": "Optional kWh sensors of a meter that measures only the heat pump; select one per phase for a three-phase meter, they are added up. When set, the daily and monthly electric consumption and SCOP use the meter and show \"measured\" in their name; the standby sensors are no longer updated and can be deleted, because the meter already includes standby. The heat pump's own power, energy and COP sensors stay as calculated by the Qube. The meter also includes the pumps, so the SCOP comes out lower.",
+          "electric_power_sensor": "Optional power sensors of the same meter, one per phase for a three-phase meter. Adds a COP (measured) sensor: thermal power divided by the measured power."
         }
       },
       "thermostat": {
@@ -231,6 +235,9 @@
       "cop_calc": {
         "name": "COP (calculated)"
       },
+      "cop_measured": {
+        "name": "COP (measured)"
+      },
       "status_code": {
         "name": "Status code"
       },
@@ -309,8 +316,14 @@
       "electric_consumption_ch_month": {
         "name": "Electric consumption CH (month)"
       },
+      "electric_consumption_ch_month_measured": {
+        "name": "Electric consumption CH (month, measured)"
+      },
       "electric_consumption_dhw_month": {
         "name": "Electric consumption DHW (month)"
+      },
+      "electric_consumption_dhw_month_measured": {
+        "name": "Electric consumption DHW (month, measured)"
       },
       "thermic_yield_month": {
         "name": "Thermic yield total (month)"
@@ -324,29 +337,56 @@
       "scop_month": {
         "name": "SCOP (month)"
       },
+      "scop_month_measured": {
+        "name": "SCOP (month, measured)"
+      },
       "scop_ch_month": {
         "name": "SCOP CH (month)"
+      },
+      "scop_ch_month_measured": {
+        "name": "SCOP CH (month, measured)"
       },
       "scop_dhw_month": {
         "name": "SCOP DHW (month)"
       },
+      "scop_dhw_month_measured": {
+        "name": "SCOP DHW (month, measured)"
+      },
       "scop_day": {
         "name": "SCOP (day)"
+      },
+      "scop_day_measured": {
+        "name": "SCOP (day, measured)"
       },
       "scop_ch_day": {
         "name": "SCOP CH (day)"
       },
+      "scop_ch_day_measured": {
+        "name": "SCOP CH (day, measured)"
+      },
       "scop_dhw_day": {
         "name": "SCOP DHW (day)"
+      },
+      "scop_dhw_day_measured": {
+        "name": "SCOP DHW (day, measured)"
       },
       "electric_consumption_day": {
         "name": "Electric consumption total (day)"
       },
+      "electric_consumption_day_measured": {
+        "name": "Electric consumption total (day, measured)"
+      },
       "electric_consumption_ch_day": {
         "name": "Electric consumption CH (day)"
       },
+      "electric_consumption_ch_day_measured": {
+        "name": "Electric consumption CH (day, measured)"
+      },
       "electric_consumption_dhw_day": {
         "name": "Electric consumption DHW (day)"
+      },
+      "electric_consumption_dhw_day_measured": {
+        "name": "Electric consumption DHW (day, measured)"
       },
       "thermic_yield_day": {
         "name": "Thermic yield total (day)"

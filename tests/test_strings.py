@@ -374,13 +374,18 @@ def test_translation_files_in_sync() -> None:
 async def _registered_translation_keys(hass) -> set[tuple[str, str]]:
     """Set up the integration with every optional feature and collect (platform, translation_key).
 
-    Reading the entity registry (rather than grepping the source) makes the
-    orphan check follow whatever the platforms actually create.
+    Two entries are set up: one with every option, and one that adds an external
+    energy meter (its "measured" names replace the Qube-based ones and the
+    standby sensors are not created). Reading the entity registry (rather than
+    grepping the source) makes the orphan check follow whatever the platforms
+    actually create.
     """
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
     from custom_components.qube_heatpump.const import (
         CONF_DHW_SCHEDULE_ENABLED,
+        CONF_ELECTRIC_ENERGY_SENSOR,
+        CONF_ELECTRIC_POWER_SENSOR,
         CONF_HEATER_STEP_POWER,
         CONF_HOST,
         CONF_THERMOSTAT_ENABLED,
@@ -390,27 +395,47 @@ async def _registered_translation_keys(hass) -> set[tuple[str, str]]:
     from homeassistant.helpers import entity_registry as er
 
     hass.states.async_set("sensor.room_temp", "20.0", {"device_class": "temperature"})
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        data={CONF_HOST: "1.2.3.4"},
-        unique_id=f"{DOMAIN}-1.2.3.4-502",
-        title="Qube Heat Pump",
-        options={
-            CONF_THERMOSTAT_ENABLED: True,
-            CONF_THERMOSTAT_SENSOR: "sensor.room_temp",
-            CONF_DHW_SCHEDULE_ENABLED: True,
-            CONF_HEATER_STEP_POWER: 2500,
-        },
+    hass.states.async_set(
+        "sensor.meter_energy", "100.0", {"unit_of_measurement": "kWh"}
     )
-    entry.add_to_hass(hass)
-    await hass.config_entries.async_setup(entry.entry_id)
-    await hass.async_block_till_done()
+    hass.states.async_set("sensor.meter_power", "1000", {"unit_of_measurement": "W"})
+    all_options = {
+        CONF_THERMOSTAT_ENABLED: True,
+        CONF_THERMOSTAT_SENSOR: "sensor.room_temp",
+        CONF_DHW_SCHEDULE_ENABLED: True,
+        CONF_HEATER_STEP_POWER: 2500,
+    }
+    entries = [
+        MockConfigEntry(
+            domain=DOMAIN,
+            data={CONF_HOST: host},
+            unique_id=f"{DOMAIN}-{host}-502",
+            title="Qube Heat Pump",
+            options=options,
+        )
+        for host, options in (
+            ("1.2.3.4", all_options),
+            (
+                "1.2.3.5",
+                {
+                    **all_options,
+                    CONF_ELECTRIC_ENERGY_SENSOR: ["sensor.meter_energy"],
+                    CONF_ELECTRIC_POWER_SENSOR: ["sensor.meter_power"],
+                },
+            ),
+        )
+    ]
+    for entry in entries:
+        entry.add_to_hass(hass)
+        await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
 
+    entry_ids = {entry.entry_id for entry in entries}
     registry = er.async_get(hass)
     return {
         (entity.domain, entity.translation_key)
         for entity in registry.entities.values()
-        if entity.config_entry_id == entry.entry_id and entity.translation_key
+        if entity.config_entry_id in entry_ids and entity.translation_key
     }
 
 

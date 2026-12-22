@@ -187,6 +187,105 @@ class TestTariffEnergyTracker:
         assert tracker._last_total == 110.0
         assert tracker._totals["CH"] == 10.0
 
+    @staticmethod
+    def _run(readings: list[float | None]) -> list[float]:
+        """Feed ``readings`` through a reader-backed tracker; return CH totals."""
+        values = iter(readings)
+        tracker = TariffEnergyTracker(
+            base_key="energy",
+            binary_key="tariff",
+            tariffs=["CH", "DHW"],
+            reader=lambda _data: next(values),
+            source="sensor.meter",
+        )
+        assert tracker.source == "sensor.meter"
+        token = dt_util.utcnow()
+        totals = []
+        for i in range(len(readings)):
+            # Five minutes apart: every step stays below the plausibility cap
+            tracker.update({"tariff": False}, token + timedelta(minutes=5 * i))
+            totals.append(round(tracker.get_total("CH"), 6))
+        return totals
+
+    def test_qube_tracker_has_no_cap(self) -> None:
+        """Qube's own counter is booked whatever the step (no plausibility cap)."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        token = dt_util.utcnow()
+        tracker.set_initial_total(100.0)
+        tracker.update(
+            {"energy": 150.0, "tariff": False}, token + timedelta(seconds=15)
+        )
+        assert tracker.get_total("CH") == 50.0
+
+    def test_set_initial_total_clears_pending_reset(self) -> None:
+        """A new baseline drops a pending reset count."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        tracker.set_initial_total(100.0)
+        tracker.update({"energy": 0.0, "tariff": False}, dt_util.utcnow())
+        assert tracker._lower_reads == 1
+        tracker.set_initial_total(100.0)
+        assert tracker._lower_reads == 0
+
+    def test_reading_ok(self) -> None:
+        """reading_ok follows the last read and a pending reset."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        tracker.set_initial_total(None)
+        assert not tracker.reading_ok
+        tracker.set_initial_total(100.0)
+        assert tracker.reading_ok
+        token = dt_util.utcnow()
+        tracker.update({"tariff": False}, token + timedelta(seconds=15))
+        assert not tracker.reading_ok
+        tracker.update({"energy": 50.0, "tariff": False}, token + timedelta(seconds=30))
+        assert not tracker.reading_ok
+        tracker.update(
+            {"energy": 101.0, "tariff": False}, token + timedelta(seconds=45)
+        )
+        assert tracker.reading_ok
+
+    def test_rollover_clears_partial_cycle(self) -> None:
+        """A new cycle is complete again."""
+        tracker = TariffEnergyTracker(
+            base_key="energy", binary_key="tariff", tariffs=["CH", "DHW"]
+        )
+        tracker.partial_cycle = True
+        tracker.update({"energy": 1.0, "tariff": False}, tracker.last_reset)
+        assert tracker.partial_cycle
+        tracker.update(
+            {"energy": 1.0, "tariff": False}, tracker.last_reset + timedelta(days=40)
+        )
+        assert not tracker.partial_cycle
+
+    def test_tracker_uses_reader(self) -> None:
+        """A custom reader is the source; a lower read is held, not a new baseline.
+
+        None books nothing; the two lower reads (2.0, 2.4) are pending resets,
+        so nothing is booked and the baseline stays 11.5.
+        """
+        totals = self._run([10.0, 10.5, None, 11.5, 2.0, 2.4])
+        assert totals == [0.0, 0.5, 0.5, 1.5, 1.5, 1.5]
+
+    def test_tracker_ignores_short_dip(self) -> None:
+        """A meter that drops to 0 and recovers books only the real use."""
+        totals = self._run([100.0, 101.0, 0.0, 0.0, 102.0])
+        assert totals == [0.0, 1.0, 1.0, 1.0, 2.0]
+
+    def test_tracker_accepts_confirmed_reset(self) -> None:
+        """Three lower reads in a row are a reset: the baseline moves."""
+        totals = self._run([100.0, 101.0, 0.0, 0.1, 0.2, 0.5])
+        assert totals == [0.0, 1.0, 1.0, 1.0, 1.0, 1.3]
+
+    def test_tracker_unreadable_keeps_reset_count(self) -> None:
+        """An unreadable read neither counts as lower nor clears the count."""
+        totals = self._run([100.0, 0.0, None, 0.0, None, 0.2, 0.5])
+        assert totals == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.3]
+
     def test_update_none_base_value(self) -> None:
         """Test update handles None base value."""
         tracker = TariffEnergyTracker(
@@ -542,6 +641,8 @@ def _make_scop_sensor(
     electric_tracker = MagicMock()
     electric_tracker.tariffs = ["CH", "DHW"]
     electric_tracker.get_total = MagicMock(side_effect=electric.__getitem__)
+    electric_tracker.reading_ok = True
+    electric_tracker.partial_cycle = False
 
     thermic_tracker = MagicMock()
     thermic_tracker.tariffs = ["CH", "DHW"]

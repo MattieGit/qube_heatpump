@@ -10,12 +10,14 @@ from custom_components.qube_heatpump.const import (
     CONF_DHW_SCHEDULE_ENABLED,
     CONF_DHW_SETPOINT,
     CONF_DHW_USE_CONTROLLER_SETPOINT,
+    CONF_ELECTRIC_ENERGY_SENSOR,
+    CONF_ELECTRIC_POWER_SENSOR,
     CONF_NAME,
     CONF_THERMOSTAT_ENABLED,
     CONF_THERMOSTAT_SENSOR,
     DOMAIN,
 )
-from homeassistant.const import CONF_HOST
+from homeassistant.const import CONF_HOST, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
@@ -331,3 +333,108 @@ async def test_options_flow_host_change_checks_the_controller(
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert entry.data[CONF_HOST] == "192.0.2.99"
         assert entry.unique_id == expected_unique_id
+
+
+STANDBY_ENTITIES = (
+    "sensor.qube_1_standby_power",
+    "sensor.qube_1_standby_energy",
+    "sensor.qube_1_total_energy_incl_standby",
+)
+
+
+async def test_options_set_and_clear_electric_meters(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Meters are stored as lists, switch the source and drop the standby sensors."""
+    for entity_id in ("sensor.l1", "sensor.l2", "sensor.p1"):
+        hass.states.async_set(entity_id, "10", {"unit_of_measurement": "kWh"})
+    await setup_integration(hass, mock_config_entry)
+    assert all(hass.states.get(e) is not None for e in STANDBY_ENTITIES)
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_HOST: mock_config_entry.data[CONF_HOST],
+            CONF_NAME: mock_config_entry.data[CONF_NAME],
+            CONF_ELECTRIC_ENERGY_SENSOR: ["sensor.l1", "sensor.l2"],
+            CONF_ELECTRIC_POWER_SENSOR: ["sensor.p1"],
+        },
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_config_entry.options[CONF_ELECTRIC_ENERGY_SENSOR] == [
+        "sensor.l1",
+        "sensor.l2",
+    ]
+    assert mock_config_entry.options[CONF_ELECTRIC_POWER_SENSOR] == ["sensor.p1"]
+    state = hass.states.get("sensor.qube_1_electric_consumption_ch_day")
+    assert state.attributes["energy_source"] == "sensor.l1, sensor.l2"
+    for entity_id in STANDBY_ENTITIES:
+        state = hass.states.get(entity_id)
+        assert state.state == STATE_UNAVAILABLE
+        assert state.attributes.get("restored") is True
+
+    result = await hass.config_entries.options.async_init(mock_config_entry.entry_id)
+    await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={
+            CONF_HOST: mock_config_entry.data[CONF_HOST],
+            CONF_NAME: mock_config_entry.data[CONF_NAME],
+        },
+    )
+    await hass.async_block_till_done()
+    assert CONF_ELECTRIC_ENERGY_SENSOR not in mock_config_entry.options
+    assert CONF_ELECTRIC_POWER_SENSOR not in mock_config_entry.options
+    for entity_id in STANDBY_ENTITIES:
+        state = hass.states.get(entity_id)
+        assert state.state != STATE_UNAVAILABLE
+        assert "restored" not in state.attributes
+
+
+@pytest.mark.parametrize(
+    "config_entry_options",
+    [
+        {
+            CONF_ELECTRIC_ENERGY_SENSOR: ["sensor.l1", "sensor.l2"],
+            CONF_ELECTRIC_POWER_SENSOR: ["sensor.p1"],
+        }
+    ],
+)
+async def test_options_meter_fields_prefilled(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """The stored meters are offered as suggested values."""
+    await setup_integration(hass, mock_config_entry)
+    result = await _start_options_flow(hass, mock_config_entry)
+    suggested = {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key.description and "suggested_value" in key.description
+    }
+    assert suggested[CONF_ELECTRIC_ENERGY_SENSOR] == ["sensor.l1", "sensor.l2"]
+    assert suggested[CONF_ELECTRIC_POWER_SENSOR] == ["sensor.p1"]
+
+
+async def test_options_meter_selectors_exclude_own_entities(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """The integration's own energy and power sensors cannot be picked as a meter."""
+    await setup_integration(hass, mock_config_entry)
+    result = await _start_options_flow(hass, mock_config_entry)
+    selectors = {
+        str(key): value
+        for key, value in result["data_schema"].schema.items()
+        if str(key) in (CONF_ELECTRIC_ENERGY_SENSOR, CONF_ELECTRIC_POWER_SENSOR)
+    }
+    assert len(selectors) == 2
+    for selector in selectors.values():
+        excluded = selector.config["exclude_entities"]
+        assert "sensor.qube_1_energy_total_electric" in excluded
+        assert "sensor.qube_1_power_electric" in excluded

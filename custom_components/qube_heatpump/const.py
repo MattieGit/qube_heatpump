@@ -56,3 +56,9 @@ DEFAULT_DHW_END_TIME = "15:00"
 # estimate off; the step power differs per model (e.g. 3 x 2.5 kW or 0.8/1.2/2 kW).
 CONF_HEATER_STEP_POWER = "heater_step_power"
 HEATER_STEP_POWER_MAX = 5000
+
+# External electricity meter: sensors whose measured values replace Qube's
+# calculated electric consumption (energy) and feed a measured COP (power).
+CONF_ELECTRIC_ENERGY_SENSOR = "electric_energy_sensor"
+CONF_ELECTRIC_POWER_SENSOR = "electric_power_sensor"
+ENERGY_SOURCE_QUBE = "qube"

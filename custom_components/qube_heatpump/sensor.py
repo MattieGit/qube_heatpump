@@ -17,19 +17,30 @@ from homeassistant.const import EntityCategory, UnitOfEnergy, UnitOfPower
 from homeassistant.helpers import entity_registry as er
 from homeassistant.loader import IntegrationNotFound, async_get_integration
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import EnergyConverter, PowerConverter
 
-from .const import CONF_HEATER_STEP_POWER, DOMAIN, TARIFF_OPTIONS
+from .const import (
+    CONF_ELECTRIC_ENERGY_SENSOR,
+    CONF_ELECTRIC_POWER_SENSOR,
+    CONF_HEATER_STEP_POWER,
+    DOMAIN,
+    ENERGY_SOURCE_QUBE,
+    TARIFF_OPTIONS,
+)
 from .entity import QubeEntity
 from .helpers import (
     HEATER_MODES,
     THREEWAY_VALVE_KEY,
     active_heater_steps,
+    energy_source,
     entity_data_key as _entity_key,
     has_heater_inputs,
+    sum_entity_values,
     threeway_valve_mode,
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from datetime import datetime
 
     from homeassistant.core import HomeAssistant
@@ -111,7 +122,23 @@ TOTAL_ENERGY_UNIQUE_BASE = "energy_total_incl_standby"
 # (a restart, failed polls) is skipped rather than guessed.
 HEATER_ENERGY_MAX_INTERVAL_SECONDS = 300
 
+# Consecutive lower readings before a drop of the cumulative total is accepted
+# as a counter reset or a replaced meter. A shorter dip (an external meter
+# reporting 0 while it reconnects) books nothing and keeps the baseline.
+RESET_CONFIRM_READS = 3
+
+# Highest average power (kW) believed for an external meter between two
+# readings; a larger step (a meter back from 0, or a baseline taken while it
+# showed 0) is not booked and the baseline moves to the new reading. The step
+# is measured over at least one minute, so a meter updating in coarse steps
+# still counts. Qube's own counter is not capped.
+MAX_PLAUSIBLE_POWER_KW = 30.0
+MIN_PLAUSIBLE_INTERVAL_HOURS = 60 / 3600
+
 SCOP_MAX_EXPECTED = 10.0
+# Minimum measured electric power before a live COP is reported; near-zero
+# standby readings would otherwise produce wild ratios.
+COP_MIN_ELECTRIC_POWER_W = 100.0
 # Minimum electric consumption in a cycle before a SCOP is reported; a few
 # Wh right after a cycle start would otherwise produce wild ratios.
 SCOP_MIN_ELECTRIC_KWH = 0.1
@@ -169,7 +196,6 @@ async def async_setup_entry(
         QubeMetricSensor(coordinator, hub, version, kind="errors_connect"),
         QubeMetricSensor(coordinator, hub, version, kind="errors_read"),
         QubeInfoSensor(coordinator, hub, version),
-        QubeStandbyPowerSensor(coordinator, hub, version),
     ]
 
     room_sensor = _find_entity(hub, "roomprb_en")
@@ -213,25 +239,44 @@ async def async_setup_entry(
                 for mode in HEATER_MODES
             )
 
-    standby_energy = QubeStandbyEnergySensor(coordinator, hub, version)
-    entities.append(standby_energy)
-    entities.append(
-        QubeTotalEnergyIncludingStandbySensor(coordinator, hub, version, standby_energy)
-    )
+    # With an external meter the electric trackers read the meter, and the
+    # standby sensors (a correction of Qube's own total) are not created.
+    meter_ids: list[str] = list(entry.options.get(CONF_ELECTRIC_ENERGY_SENSOR) or [])
+    if not meter_ids:
+        standby_energy = QubeStandbyEnergySensor(coordinator, hub, version)
+        entities.extend(
+            (
+                QubeStandbyPowerSensor(coordinator, hub, version),
+                standby_energy,
+                QubeTotalEnergyIncludingStandbySensor(
+                    coordinator, hub, version, standby_energy
+                ),
+            )
+        )
 
-    def _make_tracker(base_key: str, reset_period: str) -> TariffEnergyTracker:
+    def _read_meter(_data: dict[str, Any]) -> float | None:
+        return sum_entity_values(
+            hass, meter_ids, EnergyConverter, UnitOfEnergy.KILO_WATT_HOUR
+        )
+
+    def _make_tracker(
+        base_key: str, reset_period: str, *, electric: bool = False
+    ) -> TariffEnergyTracker:
+        meter = electric and bool(meter_ids)
         tracker = TariffEnergyTracker(
             base_key=base_key,
             binary_key=THREEWAY_VALVE_KEY,
             tariffs=list(TARIFF_OPTIONS),
             reset_period=reset_period,
+            reader=_read_meter if meter else None,
+            source=energy_source(meter_ids) if meter else ENERGY_SOURCE_QUBE,
         )
-        tracker.set_initial_total(initial_data.get(base_key))
+        tracker.set_initial_total(tracker.read(initial_data))
         return tracker
 
-    monthly_electric = _make_tracker(ENERGY_DATA_KEY, "month")
+    monthly_electric = _make_tracker(ENERGY_DATA_KEY, "month", electric=True)
     monthly_thermic = _make_tracker(THERMIC_DATA_KEY, "month")
-    daily_electric = _make_tracker(ENERGY_DATA_KEY, "day")
+    daily_electric = _make_tracker(ENERGY_DATA_KEY, "day", electric=True)
     daily_thermic = _make_tracker(THERMIC_DATA_KEY, "day")
 
     # Per tracker: (tariff, translation_key, unique_base). Unique bases are
@@ -320,6 +365,10 @@ async def async_setup_entry(
         for electric, thermic, rows in scop_sensors
         for scope, translation_key, unique_base in rows
     )
+
+    power_ids: list[str] = list(entry.options.get(CONF_ELECTRIC_POWER_SENSOR) or [])
+    if power_ids:
+        entities.append(QubeMeasuredCopSensor(coordinator, hub, version, power_ids))
 
     async_add_entities(entities)
 
@@ -865,14 +914,30 @@ class TariffEnergyTracker:
         binary_key: str,
         tariffs: list[str],
         reset_period: str = "month",
+        reader: Callable[[dict[str, Any]], float | None] | None = None,
+        source: str = ENERGY_SOURCE_QUBE,
     ) -> None:
-        """Initialize tracker."""
+        """Initialize tracker.
+
+        ``reader`` returns the cumulative total (kWh) from the coordinator data;
+        by default the value under ``base_key``. ``source`` labels where it comes
+        from ("qube" or the meter entity ids).
+        """
+        self._reader = reader
+        self.source = source
         self.base_key = base_key
         self.binary_key = binary_key
         self.tariffs = list(tariffs)
         self._totals: dict[str, float] = dict.fromkeys(tariffs, 0.0)
         self._current_tariff: str = tariffs[0]
         self._last_total: float | None = None
+        # When _last_total was last set or a delta booked (for the meter cap)
+        self._last_total_at: datetime | None = None
+        self._lower_reads = 0
+        self._read_ok = False
+        # The cycle total covers only part of the cycle (the source changed
+        # mid-cycle); cleared when the next cycle starts.
+        self.partial_cycle = False
         self._reset_period = reset_period
         self._last_reset: datetime = self._cycle_start(dt_util.utcnow())
         self._last_token: datetime | None = None
@@ -887,6 +952,15 @@ class TariffEnergyTracker:
         """Return last reset time."""
         return self._last_reset
 
+    @property
+    def reading_ok(self) -> bool:
+        """Return True when the last reading was usable and no reset is pending."""
+        return self._read_ok and self._lower_reads == 0
+
+    def restore_applies(self, last_reset: datetime | None) -> bool:
+        """Return True when a value from the cycle starting at last_reset counts."""
+        return last_reset is None or dt_util.as_utc(last_reset) >= self._last_reset
+
     def restore_total(
         self, tariff: str, value: float, last_reset: datetime | None
     ) -> None:
@@ -896,24 +970,34 @@ class TariffEnergyTracker:
         from an earlier cycle is discarded so that a restart across a day or
         month boundary starts the new cycle at zero.
         """
-        if tariff not in self._totals:
+        if tariff not in self._totals or not self.restore_applies(last_reset):
             return
         if last_reset is not None:
-            last_reset = dt_util.as_utc(last_reset)
-            if last_reset < self._last_reset:
-                return
-            if last_reset > self._last_reset:
-                self._last_reset = last_reset
+            self._last_reset = max(self._last_reset, dt_util.as_utc(last_reset))
         self._totals[tariff] = max(0.0, value)
 
     def set_initial_total(self, total: float | None) -> None:
         """Set initial total."""
+        self._lower_reads = 0
         if total is None:
             return
         try:
             self._last_total = float(total)
         except (TypeError, ValueError):
             self._last_total = None
+            return
+        self._read_ok = True
+        self._last_total_at = dt_util.utcnow()
+
+    def read(self, coordinator_data: dict[str, Any]) -> float | None:
+        """Return the current cumulative total from the source, or None."""
+        if self._reader is not None:
+            return self._reader(coordinator_data)
+        base_val = coordinator_data.get(self.base_key)
+        try:
+            return float(base_val) if base_val is not None else None
+        except (TypeError, ValueError):
+            return None
 
     def _cycle_start(self, dt_value: datetime) -> datetime:
         if self._reset_period == "day":
@@ -924,6 +1008,7 @@ class TariffEnergyTracker:
         start = self._cycle_start(reference)
         if start > self._last_reset:
             self._last_reset = start
+            self.partial_cycle = False
             for tariff in self._totals:
                 self._totals[tariff] = 0.0
 
@@ -945,22 +1030,50 @@ class TariffEnergyTracker:
         self._reset_if_needed(token or dt_util.utcnow())
         self._refresh_current_tariff(coordinator_data)
 
-        base_val = coordinator_data.get(self.base_key)
-        try:
-            base_float = float(base_val) if base_val is not None else None
-        except (TypeError, ValueError):
-            base_float = None
+        base_float = self.read(coordinator_data)
+        self._read_ok = base_float is not None
         if base_float is None:
             return
 
+        now = token or dt_util.utcnow()
         if self._last_total is None:
-            self._last_total = base_float
+            self._set_baseline(base_float, now)
             return
 
+        if base_float < self._last_total:
+            # Hold the baseline until the drop is confirmed as a reset
+            self._lower_reads += 1
+            if self._lower_reads >= RESET_CONFIRM_READS:
+                self._set_baseline(base_float, now)
+            return
+
+        self._lower_reads = 0
         delta = base_float - self._last_total
-        self._last_total = base_float
-        if delta > 0:
-            self._totals[self._current_tariff] += delta
+        if delta <= 0:
+            return
+        if self._implausible(delta, now):
+            self._set_baseline(base_float, now)
+            return
+        self._totals[self._current_tariff] += delta
+        self._set_baseline(base_float, now)
+
+    def _set_baseline(self, total: float, at: datetime) -> None:
+        self._last_total = total
+        self._last_total_at = at
+        self._lower_reads = 0
+
+    def _implausible(self, delta: float, now: datetime) -> bool:
+        """Return True when a meter step exceeds the plausible power."""
+        if self.source == ENERGY_SOURCE_QUBE:
+            return False
+        if self._last_total_at is None:
+            hours = MIN_PLAUSIBLE_INTERVAL_HOURS
+        else:
+            hours = max(
+                (now - self._last_total_at).total_seconds() / 3600,
+                MIN_PLAUSIBLE_INTERVAL_HOURS,
+            )
+        return delta > MAX_PLAUSIBLE_POWER_KW * hours
 
     def _refresh_current_tariff(self, coordinator_data: dict[str, Any]) -> None:
         state = coordinator_data.get(self.binary_key)
@@ -970,6 +1083,13 @@ class TariffEnergyTracker:
     def get_total(self, tariff: str) -> float:
         """Get total for tariff."""
         return self._totals.get(tariff, 0.0)
+
+
+def _measured_key(translation_key: str, tracker: TariffEnergyTracker) -> str:
+    """Return the translation key; ``<key>_measured`` for a meter-fed tracker."""
+    if tracker.source == ENERGY_SOURCE_QUBE:
+        return translation_key
+    return f"{translation_key}_measured"
 
 
 class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
@@ -994,7 +1114,7 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
         super().__init__(coordinator, hub, version)
         self._tracker = tracker
         self._tariff = tariff
-        self._attr_translation_key = translation_key
+        self._attr_translation_key = _measured_key(translation_key, tracker)
         self.entity_id = f"sensor.{self._label}_{translation_key}"
         base = unique_base if tariff is None else f"{unique_base}_{tariff.lower()}"
         self._attr_unique_id = self._scoped_uid(base)
@@ -1021,6 +1141,16 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
             if isinstance(cycle_start, str)
             else None
         )
+        # A total accumulated from another source (Qube, another meter or set
+        # of phases) does not continue here: the cycle starts at zero, and
+        # covers only part of it when the old total was from this cycle.
+        stored_source = last_state.attributes.get("energy_source", ENERGY_SOURCE_QUBE)
+        switched = stored_source != self._tracker.source
+        partial = switched or last_state.attributes.get("partial_cycle") is True
+        if partial and self._tracker.restore_applies(last_reset):
+            self._tracker.partial_cycle = True
+        if switched:
+            return
         self._tracker.restore_total(
             self._tariff, float(last_data.native_value), last_reset
         )
@@ -1037,7 +1167,13 @@ class QubeTariffEnergySensor(QubeEntity, RestoreSensor):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         """Return attributes."""
-        return {"cycle_start": self._tracker.last_reset.isoformat()}
+        attributes: dict[str, Any] = {
+            "cycle_start": self._tracker.last_reset.isoformat(),
+            "energy_source": self._tracker.source,
+        }
+        if self._tracker.partial_cycle:
+            attributes["partial_cycle"] = True
+        return attributes
 
     def _handle_coordinator_update(self) -> None:
         data = self.coordinator.data or {}
@@ -1068,9 +1204,10 @@ class QubeSCOPSensor(QubeEntity, SensorEntity):
         self._electric = electric_tracker
         self._thermic = thermic_tracker
         self._scope = scope
-        self._attr_translation_key = translation_key
+        self._attr_translation_key = _measured_key(translation_key, electric_tracker)
         self.entity_id = f"sensor.{self._label}_{translation_key}"
         self._attr_unique_id = self._scoped_uid(unique_base)
+        self._attr_extra_state_attributes = {"energy_source": electric_tracker.source}
 
     def _current_totals(self) -> tuple[float, float]:
         if self._scope == "total":
@@ -1083,7 +1220,14 @@ class QubeSCOPSensor(QubeEntity, SensorEntity):
 
     @property
     def native_value(self) -> float | None:
-        """Return the cycle SCOP, or None while it cannot be computed sensibly."""
+        """Return the cycle SCOP, or None while it cannot be computed sensibly.
+
+        None also while the electric source is unreadable or a reset is
+        pending (thermal energy would keep counting without electric), and
+        while the electric total covers only part of the cycle.
+        """
+        if not self._electric.reading_ok or self._electric.partial_cycle:
+            return None
         elec, therm = self._current_totals()
         if elec < SCOP_MIN_ELECTRIC_KWH:
             return None
@@ -1098,3 +1242,44 @@ class QubeSCOPSensor(QubeEntity, SensorEntity):
         self._electric.update(data, token)
         self._thermic.update(data, token)
         super()._handle_coordinator_update()
+
+
+class QubeMeasuredCopSensor(QubeEntity, SensorEntity):
+    """Live COP: Qube's thermal power over the externally measured electric power."""
+
+    _attr_translation_key = "cop_measured"
+    _attr_suggested_display_precision = 1
+    _attr_native_unit_of_measurement = "CoP"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+
+    def __init__(
+        self,
+        coordinator: QubeCoordinator,
+        hub: QubeHub,
+        version: str,
+        power_entity_ids: list[str],
+    ) -> None:
+        """Initialize the measured COP sensor."""
+        super().__init__(coordinator, hub, version)
+        self._power_entity_ids = power_entity_ids
+        self.entity_id = f"sensor.{self._label}_cop_measured"
+        self._attr_unique_id = self._scoped_uid("cop_measured")
+        self._attr_extra_state_attributes = {
+            "energy_source": energy_source(power_entity_ids)
+        }
+
+    @property
+    def native_value(self) -> float | None:
+        """Return thermal / electric power, or None when it is not meaningful."""
+        thermic = (self.coordinator.data or {}).get("power_thermic")
+        electric = sum_entity_values(
+            self.hass, self._power_entity_ids, PowerConverter, UnitOfPower.WATT
+        )
+        if thermic is None or electric is None:
+            return None
+        if electric < COP_MIN_ELECTRIC_POWER_W:
+            return None
+        cop = float(thermic) / electric
+        if cop < 0 or cop > SCOP_MAX_EXPECTED:
+            return None
+        return round(cop, 1)

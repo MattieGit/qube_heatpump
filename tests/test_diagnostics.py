@@ -123,3 +123,54 @@ async def test_diagnostics_include_the_mdns_record(
         "controller_firmware": "v5.1.007",
         "project_name": "DEQSIHPB000CR",
     }
+
+
+async def test_diagnostics_electric_meter(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Configured meters show their state and unit, with the summed totals."""
+    hass.states.async_set("sensor.l1_energy", "10.5", {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.l2_energy", "2000", {"unit_of_measurement": "Wh"})
+    hass.states.async_set("sensor.l1_power", "1.5", {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.l2_power", "unavailable")
+    mock_config_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_config_entry,
+        options={
+            **mock_config_entry.options,
+            "electric_energy_sensor": ["sensor.l1_energy", "sensor.l2_energy"],
+            "electric_power_sensor": ["sensor.l1_power", "sensor.l2_power"],
+        },
+    )
+    await setup_integration(hass, mock_config_entry)
+
+    meter = (await async_get_config_entry_diagnostics(hass, mock_config_entry))[
+        "electric_meter"
+    ]
+
+    assert meter["energy"]["sensors"] == [
+        {"entity_id": "sensor.l1_energy", "state": "10.5", "unit": "kWh"},
+        {"entity_id": "sensor.l2_energy", "state": "2000", "unit": "Wh"},
+    ]
+    assert meter["energy"]["total_kwh"] == 12.5
+    assert meter["power"]["sensors"][1] == {
+        "entity_id": "sensor.l2_power",
+        "state": "unavailable",
+        "unit": None,
+    }
+    assert meter["power"]["total_w"] is None
+
+
+async def test_diagnostics_without_meter_has_no_electric_meter_key(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+) -> None:
+    """Without the options the dump is unchanged."""
+    await setup_integration(hass, mock_config_entry)
+
+    diagnostics = await async_get_config_entry_diagnostics(hass, mock_config_entry)
+
+    assert "electric_meter" not in diagnostics

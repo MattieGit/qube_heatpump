@@ -68,14 +68,18 @@
                     "name": "Apparaatnaam",
                     "thermostat_enabled": "Virtuele thermostaat inschakelen",
                     "dhw_schedule_enabled": "SWW-schema inschakelen",
-                    "heater_step_power": "Vermogen per bijverwarmingstrap"
+                    "heater_step_power": "Vermogen per bijverwarmingstrap",
+                    "electric_energy_sensor": "Elektriciteitsmeter (energie)",
+                    "electric_power_sensor": "Elektriciteitsmeter (vermogen)"
                 },
                 "data_description": {
                     "host": "Voer het IP-adres of de hostnaam van je Qube warmtepomp in (bijv. 192.168.1.50).",
                     "name": "Naam voor deze warmtepomp. Wijzigen hernoemt het apparaat; bestaande entiteit-ID's houden hun voorvoegsel.",
                     "thermostat_enabled": "Gebruik een externe temperatuursensor om warmte/koelvraag te regelen.",
                     "dhw_schedule_enabled": "Plan dagelijks SWW (warm tapwater) verwarmen op een vast tijdstip.",
-                    "heater_step_power": "Vermogen van één bijverwarmingstrap in watt, zie het typeplaatje of de installatiedocumenten (bijvoorbeeld 2500). Verschillen de trappen in vermogen, vul dan het gemiddelde in. Wordt gebruikt om de energie van de bijverwarming voor ruimteverwarming en SWW te schatten; laat leeg om de schatting uit te zetten."
+                    "heater_step_power": "Vermogen van één bijverwarmingstrap in watt, zie het typeplaatje of de installatiedocumenten (bijvoorbeeld 2500). Verschillen de trappen in vermogen, vul dan het gemiddelde in. Wordt gebruikt om de energie van de bijverwarming voor ruimteverwarming en SWW te schatten; laat leeg om de schatting uit te zetten.",
+                    "electric_energy_sensor": "Optionele kWh-sensoren van een meter die alleen de warmtepomp meet; kies bij een driefasenmeter één sensor per fase, ze worden opgeteld. Wanneer ingesteld, gebruiken het dagelijkse en maandelijkse elektriciteitsverbruik en de SCOP de meter en tonen ze \"gemeten\" in hun naam; de standby-sensoren worden niet meer bijgewerkt en kunnen worden verwijderd, omdat de meter standby al meetelt. De eigen vermogen-, energie- en COP-sensoren van de warmtepomp blijven zoals berekend door de Qube. De meter meet ook de pompen mee, waardoor de SCOP lager uitkomt.",
+                    "electric_power_sensor": "Optionele vermogenssensoren van dezelfde meter, bij een driefasenmeter één per fase. Voegt een COP (gemeten)-sensor toe: thermisch vermogen gedeeld door het gemeten vermogen."
                 }
             },
             "thermostat": {
@@ -159,8 +163,14 @@
             "electric_consumption_ch_month": {
                 "name": "Elektriciteitsverbruik CV (maand)"
             },
+            "electric_consumption_ch_month_measured": {
+                "name": "Elektriciteitsverbruik CV (maand, gemeten)"
+            },
             "electric_consumption_dhw_month": {
                 "name": "Elektriciteitsverbruik SWW (maand)"
+            },
+            "electric_consumption_dhw_month_measured": {
+                "name": "Elektriciteitsverbruik SWW (maand, gemeten)"
             },
             "thermic_yield_month": {
                 "name": "Thermische opbrengst totaal (maand)"
@@ -174,29 +184,56 @@
             "scop_month": {
                 "name": "SCOP (maand)"
             },
+            "scop_month_measured": {
+                "name": "SCOP (maand, gemeten)"
+            },
             "scop_ch_month": {
                 "name": "SCOP CV (maand)"
+            },
+            "scop_ch_month_measured": {
+                "name": "SCOP CV (maand, gemeten)"
             },
             "scop_dhw_month": {
                 "name": "SCOP SWW (maand)"
             },
+            "scop_dhw_month_measured": {
+                "name": "SCOP SWW (maand, gemeten)"
+            },
             "scop_day": {
                 "name": "SCOP (dag)"
+            },
+            "scop_day_measured": {
+                "name": "SCOP (dag, gemeten)"
             },
             "scop_ch_day": {
                 "name": "SCOP CV (dag)"
             },
+            "scop_ch_day_measured": {
+                "name": "SCOP CV (dag, gemeten)"
+            },
             "scop_dhw_day": {
                 "name": "SCOP SWW (dag)"
+            },
+            "scop_dhw_day_measured": {
+                "name": "SCOP SWW (dag, gemeten)"
             },
             "electric_consumption_day": {
                 "name": "Elektriciteitsverbruik totaal (dag)"
             },
+            "electric_consumption_day_measured": {
+                "name": "Elektriciteitsverbruik totaal (dag, gemeten)"
+            },
             "electric_consumption_ch_day": {
                 "name": "Elektriciteitsverbruik CV (dag)"
             },
+            "electric_consumption_ch_day_measured": {
+                "name": "Elektriciteitsverbruik CV (dag, gemeten)"
+            },
             "electric_consumption_dhw_day": {
                 "name": "Elektriciteitsverbruik SWW (dag)"
+            },
+            "electric_consumption_dhw_day_measured": {
+                "name": "Elektriciteitsverbruik SWW (dag, gemeten)"
             },
             "thermic_yield_day": {
                 "name": "Thermische opbrengst totaal (dag)"
@@ -341,6 +378,9 @@
             },
             "cop_calc": {
                 "name": "COP (berekend)"
+            },
+            "cop_measured": {
+                "name": "COP (gemeten)"
             },
             "status_code": {
                 "name": "Statuscode"
