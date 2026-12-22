@@ -62,6 +62,7 @@ Use one integration per heat pump. Running both against the same heat pump has n
 | Virtual thermostat (`climate`) | ❌ | ✅ |
 | DHW schedule | ❌ | ✅ |
 | Daily/monthly energy, standby, SCOP | ❌ | ✅ |
+| Your own electricity meter for consumption, SCOP and a measured COP | ❌ | ✅ |
 | Energy counter protection | ✅ (in memory) | ✅ (kept across restarts, with a clear button and a stale-totals sensor) |
 | Alarm group, reload button, diagnostic sensors | ❌ | ✅ |
 | `write_register` action | ❌ | ✅ |
@@ -347,9 +348,9 @@ Beyond raw Modbus registers, the integration creates several computed sensors. A
 
 With an [external electricity meter](#external-electricity-meter) the standby sensors are no longer updated, because the meter already includes standby.
 
-The electric totals from the heat pump (`sensor.qube_energy_total_electric`, register 69) and the calculated power (`sensor.qube_power_electric`, register 61) **exclude standby consumption**. Without an external energy meter, the `standby_*` and `total_energy_incl_standby` sensors add a fixed 17W to compensate. Keep this in mind when comparing COP/SCOP figures with a utility meter.
+The electric totals from the heat pump (`sensor.qube_energy_total_electric`, register 69) and the calculated power (`sensor.qube_power_electric`, register 61) **exclude standby consumption**. Without an external energy meter, the `standby_*` and `total_energy_incl_standby` sensors add a fixed 17W to compensate. Keep this in mind when comparing COP/SCOP figures with a utility meter, or select that meter as the [external electricity meter](#external-electricity-meter) so the consumption and SCOP sensors use measured values.
 
-All day/month/SCOP sensors are derived from the two totalisers (registers 69 and 71). If those stop advancing, every derived sensor freezes with them; `binary_sensor.qube_energy_totals_stale` flags that situation.
+All day/month/SCOP sensors are derived from the two totalisers (registers 69 and 71); with an external energy meter the electric part comes from the meter instead. If the totalisers stop advancing, the derived sensors freeze with them; `binary_sensor.qube_energy_totals_stale` flags that situation (it always watches the Qube's own totals, also with a meter).
 
 #### Daily Energy Sensors
 
@@ -377,9 +378,33 @@ Daily sensors reset at midnight (local time), also when the heat pump is idle, s
 
 SCOP values are calculated by dividing thermal yield by electrical consumption. They are *unknown* until at least 0.1 kWh of electricity has been consumed in the current cycle, and values outside the 0-10 range are reported as *unknown* rather than 0. Daily and monthly cycles reset at local midnight and on the first of the month (local time).
 
+With an [external electricity meter](#external-electricity-meter) the SCOP sensors divide the Qube's thermal yield by the electricity your meter measured, and show "measured" in their name.
+
 ### External electricity meter
 
-By default every electric value comes from the Qube's own registers. If you have a separate energy meter on the heat pump, you can use it for the electric part of the consumption and SCOP sensors. Open **Configure** on the integration and fill in one or both of these optional fields; leave them empty and nothing changes.
+By default every electric value comes from the Qube's own registers. The Qube does not measure its electricity; registers 61 and 69 are the controller's calculation. If you have a separate energy meter on the heat pump, you can use it for the electric part of the consumption and SCOP sensors.
+
+**In short**
+
+- **Measured by your meter:** the daily and monthly electric consumption (total, CH, DHW), the six SCOP sensors, and COP (measured). These show **measured** in their name.
+- **Still from the Qube:** thermal yield and thermal power, and the Qube's own `power_electric`, `energy_total_electric` and `cop_calc`. Their names are unchanged.
+- **No longer updated:** the standby sensors. The meter already measures standby.
+- **No meter configured:** everything stays as it was.
+
+**Setting it up**
+
+1. Make sure the meter measures only the heat pump group (see below), and that its energy sensor works in Home Assistant (kWh, state class `total_increasing`).
+2. Go to **Settings → Devices & services → Qube heat pump → Configure**.
+3. In **Electricity meter (energy)** select the meter's energy sensor, or one per phase. Optionally select its power sensors in **Electricity meter (power)**.
+4. Submit. The integration reloads, and the current day and month electric totals start again at 0 (see *Switching source*).
+
+**How to tell which source a sensor uses**
+
+- **Name:** "measured" in the name (for example "Electric consumption CH (day, measured)") means the meter. No "measured" means the Qube.
+- **`energy_source` attribute:** every consumption and SCOP sensor has it. It reads `qube`, or the meter entity ids. Open the sensor, then **Attributes**.
+- **Diagnostics:** under `electric_meter`, each meter sensor's state and unit, and the summed value the integration uses.
+
+The two option fields:
 
 | Option | What to select | What it changes |
 |--------|----------------|-----------------|
@@ -878,7 +903,8 @@ All communication is local:
 |------------|-------------|-------|
 | **Energy counter glitches** | Heat pump occasionally reports invalid energy values | Handled by monotonic clamping (see below) |
 | **Electric power at idle** | Modbus register reports ~55W when pumps are in pre/post-run, while true standby is ~17W | The Qube does not measure standby consumption; 0W is reported when all pumps are off |
-| **Standby excluded from totals** | `sensor.qube_power_electric` ("Current electric power") and `sensor.qube_energy_total_electric` only count the compressor, pumps and heaters; the ~17W standby draw of the controller is not included | COP/SCOP values based on these registers are therefore slightly optimistic. Use `sensor.qube_total_energy_incl_standby` for a realistic consumption figure |
+| **Standby excluded from totals** | `sensor.qube_power_electric` ("Current electric power") and `sensor.qube_energy_total_electric` only count the compressor, pumps and heaters; the ~17W standby draw of the controller is not included | COP/SCOP values based on these registers are therefore slightly optimistic. Use `sensor.qube_total_energy_incl_standby` for a realistic consumption figure, or select your own meter as the [external electricity meter](#external-electricity-meter) |
+| **Electricity is calculated, not measured** | Registers 61 and 69 are the controller's estimate of its electric power and energy | Select a kWh meter on the heat pump group as the [external electricity meter](#external-electricity-meter) |
 | **Compressor hold after power-on** | After a cold power-on (mains restored, controller rebooted) the controller holds the compressor off for roughly two hours while the compressor crankcase heater warms the oil; pumps may run and status may show a demand, but the compressor does not start | Normal behaviour, not a fault. Wait it out; the hold is not exposed as a register |
 | **Pump demand is not pump speed** | The heat pump drives its Wilo circulation pumps with a PWM signal on which a low value means full speed and a high value means stop (100 % = off). `sensor.qube_aout_usrpmp_val` ("User (CH) pump demand %") and `sensor.qube_aout_srcpmp_val` ("Source pump demand %") show the demand behind that signal (100 % minus the signal), so 0 % is off | The pump's speed curve is not linear, so the demand is not the measured speed; use `sensor.qube_flow` for the source flow. Before 2026.11.5 these sensors showed the raw signal, so older history reads the other way round |
 | **15-second resolution** | Data is polled every 15 seconds | Shorter changes may be missed |
@@ -947,6 +973,25 @@ All communication is local:
 **Explanation**: In 2026.9.3 the SCOP sensors changed from a *total* to a *measurement* state class, which is the correct type for a ratio, and they report *unknown* instead of 0 before 0.1 kWh has been used in the cycle. Home Assistant then keeps long-term statistics for these sensors as a measurement (mean, min and max). The history graph only draws that kind of statistic, so it starts at the update; the older statistics were recorded as totals and are not shown.
 
 **Solutions**: None needed. Developer Tools → Statistics lists any statistics issue Home Assistant detected for these sensors.
+
+#### SCOP Unknown After Adding a Meter
+
+**Symptoms**: After you set, change or clear the electricity meter, the day and month SCOP sensors show *unknown*, and the electric consumption sensors start at 0
+
+**Explanation**: The thermal yield of the current day and month was already counted, but the electricity from the new source only starts now. A SCOP over that period would be too high, so it stays *unknown* until the next day (daily sensors) or month (monthly sensors) starts. The electric sensors show `partial_cycle: true` until then. See [Switching source](#external-electricity-meter).
+
+**Solutions**: None needed. The daily SCOP returns after midnight, the monthly SCOP on the 1st.
+
+#### Measured Consumption Stops or SCOP Is Unknown
+
+**Symptoms**: With an electricity meter configured, the measured consumption sensors stop rising or the SCOP shows *unknown*, while the heat pump runs
+
+**Explanation**: One of the selected meter sensors is unavailable, unknown, or reports a unit that is not energy. A partial sum is never used, so nothing is booked until all selected sensors are readable again. When they are, the energy used in the meantime is booked in one go, at the valve position of that poll. After a drop to a lower value, the SCOP is also *unknown* until the meter is back at its old value or the drop is confirmed as a reset (3 readings).
+
+**Solutions**:
+1. Check each selected meter sensor in Developer Tools → States
+2. Download the diagnostics and look at `electric_meter`: the state and unit of each sensor, and the summed value
+3. If you replaced or removed the meter, update the selection in **Configure**
 
 #### Energy Totals Not Advancing
 
@@ -1019,6 +1064,7 @@ logger:
    - `raw_data`: the values as read from the heat pump, before clamping
    - `coordinator_data`: the values shown in Home Assistant (after clamping)
    - `monotonic_cache`: the counter maximums held by the clamp, and the `energy_totals_stale` flag
+   - `electric_meter` (only with an [external electricity meter](#external-electricity-meter)): per selected sensor its entity id, state and unit, and the summed total in kWh (energy) or W (power)
 
 ---
 

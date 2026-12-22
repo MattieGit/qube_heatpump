@@ -11,7 +11,7 @@ All notable changes to this project are documented in this file. This project us
 - fix: The SCOP sensors are unknown while a meter sensor is unreadable or a reset is pending, and after a mid-cycle source switch until the next day or month starts.
 - feat: The meter fields do not offer the integration's own energy and power sensors.
 - feat: The diagnostics show the configured meter sensors, their state and unit and the summed value under `electric_meter`.
-- docs: New wiki section [External electricity meter](https://github.com/MattieGit/qube_heatpump/tree/main/wiki#external-electricity-meter) and a Source column in the energy and SCOP tables.
+- docs: New wiki section [External electricity meter](https://github.com/MattieGit/qube_heatpump/tree/main/wiki#external-electricity-meter) with a summary of what is measured and what still comes from the Qube, setup steps and how to tell a sensor's source, plus a Source column in the energy and SCOP tables, two troubleshooting entries (SCOP unknown after adding a meter; measured consumption stops) and a README section.
 
 ## 2026.11.6 — 2026-11-23
 - feat: Backup heater entities, split by the three-way valve: `binary_sensor.<name>_backup_heater_ch` ("Backup heater space heating") and `binary_sensor.<name>_backup_heater_dhw` ("Backup heater hot water") are on while a heater step runs with the valve on CH or DHW, and `sensor.<name>_heater_steps_active` ("Active heater steps") counts the steps that are on (0-3). They are unavailable while a heater step or the valve has no reading.

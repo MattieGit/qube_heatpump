@@ -13,7 +13,7 @@ Home Assistant also ships an official [Qube heat pump integration](https://www.h
 - **This custom integration** if you need any of:
   - Home Assistant as the room thermostat instead of a LinQ (virtual thermostat)
   - A daily hot-water schedule without writing automations
-  - Daily and monthly energy split into heating and hot water, standby consumption and SCOP
+  - Daily and monthly energy split into heating and hot water, standby consumption and SCOP, optionally with the electricity measured by your own meter
   - Heating and cooling setpoints without the heating curve (`number` entities)
   - The full register set (operating hours, all DHW setpoints, valve status) and the `write_register` action
   - New features first: they are tried here before they move to core
@@ -38,7 +38,7 @@ On the same network as Home Assistant the heat pump is discovered automatically:
 3. Enter the IP address or hostname of your heat pump and a device name. `qube.local` works when Home Assistant and the heat pump are on the same network; in a separate VLAN, use the IP address
 4. The integration creates all Modbus entities
 
-The optional virtual thermostat and DHW schedule are enabled in the **Configure** dialog of the entry.
+The optional virtual thermostat and DHW schedule are enabled in the **Configure** dialog of the entry. That dialog also has optional fields for your own electricity meter, which then replaces the Qube's calculated electricity in the consumption and SCOP sensors (see [External electricity meter](#external-electricity-meter-optional) below).
 
 From Home Assistant 2026.11 the core integration discovers the heat pump as well. If you use this integration, select **Ignore** on that second discovered card.
 
@@ -59,11 +59,25 @@ From Home Assistant 2026.11 the core integration discovers the heat pump as well
 
 Beyond raw Modbus values, the integration provides:
 
-- **Standby power/energy** - Fixed 17W standby consumption tracking (the heat pump's own power and energy registers exclude standby)
+- **Standby power/energy** - Fixed 17W standby consumption tracking (the heat pump's own power and energy registers exclude standby; not created when you use your own electricity meter)
 - **Total energy (incl. standby)** - Combined active + standby consumption
 - **Monthly/daily energy splits** - CH and DHW consumption separated
 - **SCOP calculations** - Daily and monthly efficiency ratios
+- **COP (measured)** - Live COP from the heat pump's thermal power and your own power meter (optional)
 - **Status sensors** - Human-readable heat pump and valve states
+
+### External electricity meter (optional)
+
+By default the electric side of the energy and SCOP sensors comes from the Qube's own calculation (registers 61 and 69), which is an estimate. If a kWh meter measures the heat pump group (a Shelly EM, a DIN-rail meter or similar), select its sensors under **Configure → Electricity meter (energy)**, and optionally **Electricity meter (power)**:
+
+- The daily and monthly electric consumption (total, heating, hot water) and the six SCOP sensors use the meter. They show **measured** in their name, for example "SCOP (month, measured)", and their `energy_source` attribute names the meter. Entity IDs stay the same.
+- A power meter adds **COP (measured)** next to the Qube's own **COP (calculated)**.
+- A three-phase meter with one sensor per phase works: select all phases and they are added up.
+- The Qube's own power, energy and COP sensors keep the controller's values, so you can compare the two.
+- The standby sensors are not created with a meter, because the meter already measures standby.
+- Without a meter nothing changes.
+
+The wiki explains [what the meter must measure and how resets and outages are handled](./wiki/README.md#external-electricity-meter).
 
 ### Diagnostics
 
@@ -71,7 +85,7 @@ Beyond raw Modbus values, the integration provides:
 - **Error counters** - Connection and read error tracking
 - **IP address sensor** - Resolved IP for hostname setups
 - **Energy totals not advancing** - Problem binary sensor raised when the energy totalisers stop advancing while the heat pump draws power
-- **Download diagnostics** - Entry data and options (host/IP redacted), the heat pump's mDNS announcement, the values as read and as shown in Home Assistant, and the energy counter cache
+- **Download diagnostics** - Entry data and options (host/IP redacted), the heat pump's mDNS announcement, the values as read and as shown in Home Assistant, the energy counter cache, and the state of your electricity meter sensors when you use them
 - **Software version** - Read from the heat pump's mDNS announcement (the version on the display). It shows as *unknown* when the heat pump is in another VLAN; see [Network & mDNS](./wiki/README.md#network--mdns)
 
 ### Data integrity
