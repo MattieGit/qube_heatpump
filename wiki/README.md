@@ -400,16 +400,23 @@ The meter's energy is split between CH and DHW by the three-way valve at each po
 
 **Standby sensors are no longer updated.** The meter already includes standby consumption, so `sensor.qube_standby_power`, `sensor.qube_standby_energy` and `sensor.qube_total_energy_incl_standby` are no longer updated while an energy meter is set. Their entities stay in the registry as unavailable until you delete them; they come back when you clear the option.
 
-**What stays on the Qube, and why.** `sensor.qube_power_electric`, `sensor.qube_energy_total_electric`, `sensor.qube_cop_calc`, the thermal sensors and the heater estimates keep the controller's own values. They are registers of the controller, and keeping them lets you compare the Qube's calculation with your meter.
+**What stays on the Qube, and why.** `sensor.qube_power_electric`, `sensor.qube_energy_total_electric`, `sensor.qube_cop_calc` and the thermal sensors keep the controller's own values. They are registers of the controller, and keeping them lets you compare the Qube's calculation with your meter. The backup heater estimates (`sensor.qube_heater_energy_ch` / `_dhw`) are not registers but the integration's own estimate (step power times active steps); they do not use the meter either and stay as they are.
 
 | Entity | Source |
 |--------|--------|
 | `sensor.qube_cop_measured` | thermal power from the Qube register divided by the summed external power meter; only with a power meter; *unknown* below 100 W or outside 0-10 |
 | `sensor.qube_cop_calc`, `sensor.qube_power_electric`, `sensor.qube_energy_total_electric` | Qube register |
 
-**Switching source.** Adding, removing or changing the energy sensors (also adding or removing one phase) starts the current day and month electric totals again at 0, because values from two sources must not be mixed. Their `cycle_start` attribute still shows the start of the day or month, and the thermal totals keep theirs, so a SCOP is only meaningful again after the next full day or month. The totals are not restored from a different source after a restart either.
+**Switching source.** Adding, removing or changing the energy sensors (also adding or removing one phase) starts the current day and month electric totals again at 0, because values from two sources must not be mixed. Their `cycle_start` attribute still shows the start of the day or month, and the thermal totals keep theirs, so the day and month SCOP sensors stay *unknown* until the next day or month starts (also across a restart; the electric totals show `partial_cycle: true` meanwhile). The totals are not restored from a different source after a restart either.
 
-**Meter resets.** A meter that is replaced or reset drops to a lower value. The integration books nothing for that step and only accepts the new, lower value as the baseline after 3 consecutive lower readings, so a short dip to 0 (a restart of the meter, a glitch in the integration that feeds it) books nothing and does not lose your totals. The diagnostics (**Download diagnostics**) show each meter sensor's state and unit and the summed value under `electric_meter`.
+**Meter resets.** A meter that is replaced or reset drops to a lower value. The integration books nothing for that step and only accepts the new, lower value as the baseline after 3 consecutive lower readings, so a short dip to 0 (a restart of the meter, a glitch in the integration that feeds it) books nothing and does not lose your totals. The same check applies to the Qube's own counters: a real reset is accepted about 45 seconds later. A meter step above 30 kW on average since the last reading (measured over at least one minute) is not booked either; the baseline moves to the new value. That catches a meter that comes back from 0 with its lifetime total, or that showed 0 when Home Assistant started.
+
+**Good to know.**
+
+- The SCOP sensors are *unknown* while a meter sensor is unreadable or a reset is pending, because the thermal yield keeps counting without the electric part; the consumption sensors keep their total meanwhile.
+- A meter that updates slowly or in coarse steps (for example every minute, or in 0.1 kWh steps) books each step at the valve position of the poll in which it arrives, so the CH/DHW split is coarser. The total is unaffected.
+- An entity you renamed yourself keeps your name and does not get "measured"; only the `energy_source` attribute tells which source it uses.
+- If the Energy dashboard uses `sensor.qube_total_energy_incl_standby`, switch it to your meter's energy sensor: the standby sensors are no longer updated with a meter. The diagnostics (**Download diagnostics**) show each meter sensor's state and unit and the summed value under `electric_meter`.
 
 ### Status Sensors
 
