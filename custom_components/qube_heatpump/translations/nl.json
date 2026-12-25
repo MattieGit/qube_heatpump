@@ -160,6 +160,12 @@
             "total_energy_incl_standby": {
                 "name": "Elektriciteitsverbruik totaal (incl. standby)"
             },
+            "electric_consumption_month": {
+                "name": "Elektriciteitsverbruik totaal (maand)"
+            },
+            "electric_consumption_month_measured": {
+                "name": "Elektriciteitsverbruik totaal (maand, gemeten)"
+            },
             "electric_consumption_ch_month": {
                 "name": "Elektriciteitsverbruik CV (maand)"
             },

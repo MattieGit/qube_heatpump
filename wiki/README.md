@@ -339,6 +339,7 @@ Beyond raw Modbus registers, the integration creates several computed sensors. A
 | `sensor.qube_standby_power` | Fixed 17W standby power (only without an external energy meter) | estimate by the integration (not updated with an external meter) |
 | `sensor.qube_standby_energy` | Accumulated standby consumption (kWh) | estimate by the integration (not updated with an external meter) |
 | `sensor.qube_total_energy_incl_standby` | Total consumption including standby | Qube register plus estimate (not updated with an external meter) |
+| `sensor.qube_electric_consumption_month` | Monthly total electrical consumption | Qube register, external meter (when configured) |
 | `sensor.qube_electric_consumption_ch_month` | Monthly CH (Central Heating) electrical consumption | Qube register, external meter (when configured) |
 | `sensor.qube_electric_consumption_dhw_month` | Monthly DHW (Domestic Hot Water) electrical consumption | Qube register, external meter (when configured) |
 | `sensor.qube_thermic_yield_month` | Monthly total thermal yield | Qube register |
@@ -383,16 +384,16 @@ By default every electric value comes from the Qube's own registers. If you have
 
 | Option | What to select | What it changes |
 |--------|----------------|-----------------|
-| **Electricity meter (energy)** | `total_increasing` sensors in kWh (Wh and MWh are converted) | The 11 consumption and SCOP sensors below use the meter |
+| **Electricity meter (energy)** | `total_increasing` sensors in kWh (Wh and MWh are converted) | The 12 consumption and SCOP sensors below use the meter |
 | **Electricity meter (power)** | Power sensors in W (kW is converted) | Adds `sensor.qube_cop_measured` ("COP (measured)") |
 
 **What the meter must measure.** Only the heat pump group, never a whole-house (P1) meter, otherwise the SCOP is meaningless. A three-phase meter that gives one sensor per phase is fine: select all phases in the same field and they are added up, no sum helper needed. If one of the selected sensors is unavailable, unknown or in a unit that is not energy (or power), the whole reading is unavailable and nothing is booked, never a partial sum.
 
-**What switches to the meter.** These 11 entities keep their entity id and unique id, get "measured" in their name (for example "SCOP (month, measured)") and an `energy_source` attribute that lists the meter entities. Without a meter that attribute reads `qube`.
+**What switches to the meter.** These 12 entities keep their entity id and unique id, get "measured" in their name (for example "SCOP (month, measured)") and an `energy_source` attribute that lists the meter entities. Without a meter that attribute reads `qube`.
 
 | Entity | Source with a meter |
 |--------|---------------------|
-| `sensor.qube_electric_consumption_ch_month`, `_dhw_month` | external meter |
+| `sensor.qube_electric_consumption_month`, `_ch_month`, `_dhw_month` | external meter |
 | `sensor.qube_electric_consumption_day`, `_ch_day`, `_dhw_day` | external meter |
 | `sensor.qube_scop_month`, `_ch_month`, `_dhw_month`, `_day`, `_ch_day`, `_dhw_day` | thermal yield from the Qube registers, electricity from the external meter |
 

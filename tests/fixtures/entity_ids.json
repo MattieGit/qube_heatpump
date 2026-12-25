@@ -316,6 +316,11 @@
       "unique_id": "01JQUBESTABLE0000000000001_qube_energy_tariff_dhw"
     },
     {
+      "entity_id": "sensor.qube_1_electric_consumption_month",
+      "platform": "sensor",
+      "unique_id": "01JQUBESTABLE0000000000001_qube_electric_energy_monthly"
+    },
+    {
       "entity_id": "sensor.qube_1_energy_total_electric",
       "platform": "sensor",
       "unique_id": "01JQUBESTABLE0000000000001_energy_total_electric"
@@ -996,6 +1001,11 @@
       "entity_id": "sensor.qube_1_electric_consumption_dhw_month",
       "platform": "sensor",
       "unique_id": "01JQUBESTABLE0000000000002_qube_energy_tariff_dhw"
+    },
+    {
+      "entity_id": "sensor.qube_1_electric_consumption_month",
+      "platform": "sensor",
+      "unique_id": "01JQUBESTABLE0000000000002_qube_electric_energy_monthly"
     },
     {
       "entity_id": "sensor.qube_1_energy_total_electric",

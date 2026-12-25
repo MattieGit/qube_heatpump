@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented in this file. This project uses semantic-style versioning aligned to the year.month.patch used by Home Assistant custom components.
 
+## 2026.12.2 — 2026-12-25
+- feat: New sensor `sensor.<name>_electric_consumption_month` ("Electric consumption total (month)"): the electricity used this month for space heating and hot water together, the same total the monthly SCOP is based on. With an external electricity meter it shows the measured value, like the other consumption sensors ([#77](https://github.com/MattieGit/qube_heatpump/issues/77)).
+- fix: The total sensors `electric_consumption_day`, `thermic_yield_day` and `thermic_yield_month` no longer report 0 for a moment after a restart or reload. The long-term statistics can take that 0 for a meter reset and count the day's or month's energy again. Statistics recorded before this release are not corrected; adjust them under **Developer tools → Statistics** if they are too high.
+
 ## 2026.12.1 — 2026-12-22
 - feat: Optional external electricity meter. In the options, select one or more energy sensors (kWh) of a meter that measures only the heat pump; for a three-phase meter select one sensor per phase and they are added up. The daily and monthly electric consumption (CH, DHW and total) and all six SCOP sensors then use the measured values instead of the Qube's calculated ones. Without a meter nothing changes.
 - feat: These 11 sensors show "(measured)" in their name (Dutch: "gemeten"), keep their entity ids and get an `energy_source` attribute (`qube`, or the meter entities). When the source changes, the current day and month electric totals start again at 0 and the totals are not restored from another source; their `cycle_start` attribute still shows the start of the day or month.
