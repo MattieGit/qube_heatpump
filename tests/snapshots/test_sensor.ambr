@@ -861,6 +861,66 @@
     'state': '0.0',
   })
 # ---
+# name: test_entities[sensor.qube_1_electric_consumption_month-entry]
+  EntityRegistryEntrySnapshot({
+    'aliases': list([
+      None,
+    ]),
+    'area_id': None,
+    'capabilities': dict({
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
+    }),
+    'config_entry_id': <ANY>,
+    'config_subentry_id': <ANY>,
+    'device_class': None,
+    'device_id': <ANY>,
+    'disabled_by': None,
+    'domain': 'sensor',
+    'entity_category': None,
+    'entity_id': 'sensor.qube_1_electric_consumption_month',
+    'has_entity_name': True,
+    'hidden_by': None,
+    'icon': None,
+    'id': <ANY>,
+    'labels': set({
+    }),
+    'name': None,
+    'object_id_base': None,
+    'options': dict({
+      'sensor': dict({
+        'suggested_display_precision': 2,
+      }),
+    }),
+    'original_device_class': <SensorDeviceClass.ENERGY: 'energy'>,
+    'original_icon': None,
+    'original_name': 'Electric consumption total (month)',
+    'platform': 'qube_heatpump',
+    'previous_unique_id': None,
+    'suggested_object_id': 'qube_1_electric_consumption_month',
+    'supported_features': 0,
+    'translation_key': 'electric_consumption_month',
+    'unique_id': '01JQUBEHEATPUMP00000000000_qube_electric_energy_monthly',
+    'unit_of_measurement': <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
+  })
+# ---
+# name: test_entities[sensor.qube_1_electric_consumption_month-state]
+  StateSnapshot({
+    'attributes': ReadOnlyDict({
+      'cycle_start': '2026-09-01T07:00:00+00:00',
+      <EntityStateAttribute.DEVICE_CLASS: 'device_class'>: 'energy',
+      'energy_source': 'qube',
+      <EntityStateAttribute.FRIENDLY_NAME: 'friendly_name'>: 'qube 1 Electric consumption total (month)',
+      <SensorEntityCapabilityAttribute.STATE_CLASS: 'state_class'>: <SensorStateClass.TOTAL_INCREASING: 'total_increasing'>,
+      <EntityStateAttribute.UNIT_OF_MEASUREMENT: 'unit_of_measurement'>: <UnitOfEnergy.KILO_WATT_HOUR: 'kWh'>,
+    }),
+    'context': <ANY>,
+    'entity_id': 'sensor.qube_1_electric_consumption_month',
+    'last_changed': <ANY>,
+    'last_reported': <ANY>,
+    'last_updated': <ANY>,
+    'state': '0.0',
+  })
+# ---
 # name: test_entities[sensor.qube_1_energy_total_electric-entry]
   EntityRegistryEntrySnapshot({
     'aliases': list([

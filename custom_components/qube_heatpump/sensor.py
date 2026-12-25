@@ -281,6 +281,9 @@ async def async_setup_entry(
 
     # Per tracker: (tariff, translation_key, unique_base). Unique bases are
     # historical and must not change; a tariff sensor appends "_<tariff>".
+    # Keep the total (None) last: it sums what the CH and DHW sensors restore
+    # when they are added. Added earlier it would report 0 after a restart,
+    # which the statistics count as a meter reset.
     tariff_sensors: tuple[
         tuple[TariffEnergyTracker, tuple[tuple[str | None, str, str], ...]], ...
     ] = (
@@ -289,30 +292,31 @@ async def async_setup_entry(
             (
                 ("CH", "electric_consumption_ch_month", "qube_energy_tariff"),
                 ("DHW", "electric_consumption_dhw_month", "qube_energy_tariff"),
+                (None, "electric_consumption_month", "qube_electric_energy_monthly"),
             ),
         ),
         (
             monthly_thermic,
             (
-                (None, "thermic_yield_month", "qube_thermic_energy_monthly"),
                 ("CH", "thermic_yield_ch_month", "qube_thermic_energy_tariff"),
                 ("DHW", "thermic_yield_dhw_month", "qube_thermic_energy_tariff"),
+                (None, "thermic_yield_month", "qube_thermic_energy_monthly"),
             ),
         ),
         (
             daily_electric,
             (
-                (None, "electric_consumption_day", "qube_electric_energy_daily"),
                 ("CH", "electric_consumption_ch_day", "qube_energy_tariff_daily"),
                 ("DHW", "electric_consumption_dhw_day", "qube_energy_tariff_daily"),
+                (None, "electric_consumption_day", "qube_electric_energy_daily"),
             ),
         ),
         (
             daily_thermic,
             (
-                (None, "thermic_yield_day", "qube_thermic_energy_daily"),
                 ("CH", "thermic_yield_ch_day", "qube_thermic_tariff_daily"),
                 ("DHW", "thermic_yield_dhw_day", "qube_thermic_tariff_daily"),
+                (None, "thermic_yield_day", "qube_thermic_energy_daily"),
             ),
         ),
     )

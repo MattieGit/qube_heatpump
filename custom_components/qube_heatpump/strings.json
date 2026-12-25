@@ -313,6 +313,12 @@
       "total_energy_incl_standby": {
         "name": "Electric consumption total (incl. standby)"
       },
+      "electric_consumption_month": {
+        "name": "Electric consumption total (month)"
+      },
+      "electric_consumption_month_measured": {
+        "name": "Electric consumption total (month, measured)"
+      },
       "electric_consumption_ch_month": {
         "name": "Electric consumption CH (month)"
       },

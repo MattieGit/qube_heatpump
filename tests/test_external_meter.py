@@ -20,7 +20,8 @@ from custom_components.qube_heatpump.const import (
 )
 from custom_components.qube_heatpump.helpers import energy_source, sum_entity_values
 from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import State
+from homeassistant.core import State, callback
+from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import EnergyConverter
 
@@ -39,6 +40,7 @@ THERMIC_KEY = "energy_total_thermic"
 
 CH_DAY = "sensor.qube_1_electric_consumption_ch_day"
 DHW_DAY = "sensor.qube_1_electric_consumption_dhw_day"
+MONTH = "sensor.qube_1_electric_consumption_month"
 CH_MONTH = "sensor.qube_1_electric_consumption_ch_month"
 SCOP_CH_DAY = "sensor.qube_1_scop_ch_day"
 THERMIC_CH_MONTH = "sensor.qube_1_thermic_yield_ch_month"
@@ -48,10 +50,11 @@ STANDBY_ENTITIES = (
     "sensor.qube_1_standby_energy",
     "sensor.qube_1_total_energy_incl_standby",
 )
-# The 11 entities that switch to the meter, and their EN names with a meter
+# The 12 entities that switch to the meter, and their EN names with a meter
 MEASURED_NAMES = {
     "electric_consumption_ch_month": "Electric consumption CH (month, measured)",
     "electric_consumption_dhw_month": "Electric consumption DHW (month, measured)",
+    "electric_consumption_month": "Electric consumption total (month, measured)",
     "electric_consumption_day": "Electric consumption total (day, measured)",
     "electric_consumption_ch_day": "Electric consumption CH (day, measured)",
     "electric_consumption_dhw_day": "Electric consumption DHW (day, measured)",
@@ -676,3 +679,88 @@ async def test_partial_cycle_survives_restart(
 
     assert _value(hass, CH_MONTH) == pytest.approx(0.5)
     assert hass.states.get(SCOP_CH_MONTH).state == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("config_entry_options", "source"),
+    [({}, ENERGY_SOURCE_QUBE), (METER_L1, "sensor.l1")],
+)
+async def test_totals_never_report_zero_after_restart(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    freezer: FrozenDateTimeFactory,
+    source: str,
+) -> None:
+    """Total sensors start at the sum of the restored CH and DHW values.
+
+    A first state of 0 looks like a meter reset to the long-term statistics,
+    which then add the whole cycle again.
+    """
+    freezer.move_to("2026-12-15 12:00:00+00:00")
+    _meter(hass, "sensor.l1", 100.0)
+    rows = []
+    for period, cycle_start in zip(("month", "day"), _cycle_starts(), strict=True):
+        for kind, kind_source, ch, dhw in (
+            ("electric_consumption", source, 30.0, 20.0),
+            ("thermic_yield", ENERGY_SOURCE_QUBE, 90.0, 60.0),
+        ):
+            attributes = {"cycle_start": cycle_start, "energy_source": kind_source}
+            rows.append((f"sensor.qube_1_{kind}_ch_{period}", ch, attributes))
+            rows.append((f"sensor.qube_1_{kind}_dhw_{period}", dhw, attributes))
+    _restore_many(hass, rows)
+
+    states: dict[str, list[float]] = {
+        "sensor.qube_1_electric_consumption_day": [],
+        "sensor.qube_1_electric_consumption_month": [],
+        "sensor.qube_1_thermic_yield_day": [],
+        "sensor.qube_1_thermic_yield_month": [],
+    }
+    async_track_state_change_event(
+        hass,
+        list(states),
+        callback(
+            lambda event: states[event.data["entity_id"]].append(
+                float(event.data["new_state"].state)
+            )
+        ),
+    )
+    await setup_integration(hass, mock_config_entry)
+    await async_poll(hass, freezer)
+
+    assert {entity_id: set(values) for entity_id, values in states.items()} == {
+        "sensor.qube_1_electric_consumption_day": {50.0},
+        "sensor.qube_1_electric_consumption_month": {50.0},
+        "sensor.qube_1_thermic_yield_day": {150.0},
+        "sensor.qube_1_thermic_yield_month": {150.0},
+    }
+
+
+@pytest.mark.parametrize("config_entry_options", [{}, METER_L1])
+async def test_month_total_sums_ch_and_dhw(
+    hass: HomeAssistant,
+    mock_qube_client: MagicMock,
+    mock_config_entry: MockConfigEntry,
+    client_values: dict[str, Any],
+    freezer: FrozenDateTimeFactory,
+) -> None:
+    """The monthly total counts both valve positions and resets with the month."""
+    freezer.move_to("2026-12-31 12:00:00+00:00")
+    client_values[ELECTRIC_KEY] = 100.0
+    client_values[VALVE_KEY] = False
+    _meter(hass, "sensor.l1", 100.0)
+    await setup_integration(hass, mock_config_entry)
+
+    client_values[ELECTRIC_KEY] = 100.25
+    _meter(hass, "sensor.l1", 100.25)
+    await async_poll(hass, freezer)
+    client_values[VALVE_KEY] = True
+    client_values[ELECTRIC_KEY] = 100.5
+    _meter(hass, "sensor.l1", 100.5)
+    await async_poll(hass, freezer)
+    assert _value(hass, CH_MONTH) == pytest.approx(0.25)
+    assert _value(hass, MONTH) == pytest.approx(0.5)
+
+    freezer.move_to("2027-01-01 12:00:00+00:00")
+    await async_poll(hass, freezer)
+    assert _value(hass, MONTH) == 0.0
